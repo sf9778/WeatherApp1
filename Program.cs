@@ -9,12 +9,25 @@ using WeatherApp.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 //Registracija razreda WeatherService kot tipiziranega odjemalca z uporabo HttpClientFactory.
-builder.Services.AddHttpClient<WeatherService>(client =>
+/*builder.Services.AddHttpClient<WeatherService>(client =>
 {
-    /*določitev osnovnega naslova, ki ga bo uporabljal objekt HttpClient, ki bo posredovan
-    konstruktorju storitve WeatherService*/
+    določitev osnovnega naslova, ki ga bo uporabljal objekt HttpClient, ki bo posredovan
+    konstruktorju storitve WeatherService
     client.BaseAddress = new Uri("https://api.open-meteo.com/v1/");
-});
+});*/
+
+/*Registracija & konfiguracija poimenovanih odjemalcev z uporabo HttpClientFactory.*/
+builder.Services.AddHttpClient("WeatherApi", client =>
+    {
+        client.BaseAddress = new Uri("https://api.open-meteo.com/v1/");
+    });
+
+    builder.Services.AddHttpClient("AirQualityApi", client =>
+    {
+        client.BaseAddress = new Uri("https://air-quality-api.open-meteo.com/v1/");
+    });
+
+builder.Services.AddScoped<WeatherService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()//registrira storitve, potrebne za uporabo Razor komponent.
@@ -49,6 +62,33 @@ app.MapGet("/test-weather", async (WeatherService weatherService) =>
     return currentWeather is null
         ? Results.NotFound()
         : Results.Ok(currentWeather);
+});
+
+app.MapGet("/test-hourly-weather", async (WeatherService weatherService) =>
+{
+    var hourlyWeather = await weatherService.GetHourlyWeatherAsync(83.53, 13.419);
+
+    return hourlyWeather is null
+        ? Results.NotFound()
+        : Results.Ok(hourlyWeather);
+});
+
+app.MapGet("/test-daily-weather", async (WeatherService weatherService) =>
+{
+    var dailyWeather = await weatherService.GetDailyWeatherAsync(83.53, 13.419);
+
+    return dailyWeather is null
+        ? Results.NotFound()
+        : Results.Ok(dailyWeather);
+});
+
+app.MapGet("/test-air-quality", async (WeatherService weatherService) =>
+{
+    var airQuality = await weatherService.GetAirQualityAsync(83.53, 13.419);
+
+    return airQuality is null
+        ? Results.NotFound()
+        : Results.Ok(airQuality);
 });
 
 app.Run();//zažene spletno aplikacijo.

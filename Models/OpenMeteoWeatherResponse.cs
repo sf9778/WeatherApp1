@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace WeatherApp.Models;
 
-public class OpenMeteoWeatherResponse //Predstavlja celoten odgovor API-ja
+public class OpenMeteoWeatherResponse
+//Predstavlja strukturo odgovora s podatki o trenutnem vremenu ter urni & dnevni vremenski napovedi iz Open-Meteo Weather API-ja.
 {
     /*CurrentWeather - razred, ki določa strukturo podatkov znotraj objekta current.
     Current - predstavlja objekt current znotraj odgovora & se sklicuje na prvi model CurrentWeather,
@@ -13,4 +14,10 @@ public class OpenMeteoWeatherResponse //Predstavlja celoten odgovor API-ja
     CurrentWeather*/
     [JsonPropertyName("current")]
     public CurrentWeather? Current { get; set; } 
+
+    [JsonPropertyName("hourly")]
+    public HourlyWeather? Hourly { get; set; }
+
+    [JsonPropertyName("daily")]
+    public DailyWeather? Daily { get; set; }
 }
