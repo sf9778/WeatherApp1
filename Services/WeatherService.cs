@@ -7,21 +7,23 @@ namespace WeatherApp.Services;
 
 public class WeatherService
 {
-    /*zasebno polje, v katerem bo shranjena referenca na objekt HttpClient. Ključna beseda
-     readonly pomeni, da lah temu polju vrednost priredimo ob deklaraciji ali v konstruktorju,
-     kasneje pa ne več.*/
+    /*Zasebni polji, v katerih sta shranjeni referenci na objekta HttpClient. Ključna beseda readonly pomeni, da lahko poljema vrednosti priredimo ob
+    deklaraciji ali v konstruktorju, kasneje pa ne več.*/
     private readonly HttpClient _weatherHttpClient;
     private readonly HttpClient _airQualityHttpClient;
+    private readonly WeatherCodeService _weatherCodeService;
 
-    public WeatherService(IHttpClientFactory httpClientFactory)
+    public WeatherService(IHttpClientFactory httpClientFactory, WeatherCodeService weatherCodeService)
     {
         _weatherHttpClient = httpClientFactory.CreateClient("WeatherApi");
         _airQualityHttpClient = httpClientFactory.CreateClient("AirQualityApi");
+        _weatherCodeService = weatherCodeService;
     }
 
     /*Sprejme geografsko širino & dolžino lokacije, sestavi URL-zahtevo za Open-Meteo API,
     pošlje HTTP-zahtevo, prejeti JSON-odgovor pretvori v objekt OpenMeteoWeatherResponse,
     vrne objekt CurrentWeather.*/
+    // Pridobi trenutne vremenske podatke za določeno lokacijo (geografsko širino in dolžino) iz Open-Meteo Weather API-ja.
     public async Task<CurrentWeather?> GetCurrentWeatherAsync(double latitude, double longitude)
     {
         string requestUri =
@@ -29,9 +31,24 @@ public class WeatherService
             $"&longitude={longitude.ToString(CultureInfo.InvariantCulture)}" +
             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m";
 
+        //Pridobimo odgovor API-ja in ga deserializiramo v OpenMeteoWeatherResponse
         var response = await _weatherHttpClient.GetFromJsonAsync<OpenMeteoWeatherResponse>(requestUri);
 
-        return response?.Current;
+        /*Če je response enak null: operator ?. prepreči dostop do lastnosti Current. Celoten izraz response?.Current v tem primeru vrne null.
+        Če response ni null: dostopa se do njegove lastnosti Current.
+        - Če je Current enak null, izraz vrne null.
+        - Če Current ni null, izraz vrne referenco na objekt CurrentWeather.
+        Nato operator is null preveri, ali je rezultat izraza enak null.*/
+        if (response?.Current is null)//Če trenutni vremenski podatki niso na voljo, potem vrnemo null
+        {
+            return null;
+        }
+
+        response.Current.WeatherDescription =
+            _weatherCodeService.GetDescription(response.Current.WeatherCode);
+
+        //Vrnemo objekt CurrentWeather, ki poleg prvotnih vremenskih podatkov vsebuje tudi besedilni opis.
+        return response.Current;
     }
     /*async omogoča asinhrono izvajanje metode. Task<CurrentWeather?> označuje, da metoda
     asinhrono vrne objekt CurrentWeather ali null. GetFromJsonAsync pošlje zahtevo &

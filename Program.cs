@@ -16,7 +16,8 @@ var builder = WebApplication.CreateBuilder(args);
     client.BaseAddress = new Uri("https://api.open-meteo.com/v1/");
 });*/
 
-/*Registracija & konfiguracija poimenovanih odjemalcev z uporabo HttpClientFactory.*/
+/*Registracija & konfiguracija poimenovanih odjemalcev z uporabo HttpClientFactory. Z njima identificiramo posamezni konfiguraciji, ki ju registriramo
+prek IHttpClientFactory.*/
 builder.Services.AddHttpClient("WeatherApi", client =>
     {
         client.BaseAddress = new Uri("https://api.open-meteo.com/v1/");
@@ -28,6 +29,8 @@ builder.Services.AddHttpClient("WeatherApi", client =>
     });
 
 builder.Services.AddScoped<WeatherService>();
+
+builder.Services.AddScoped<WeatherCodeService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()//registrira storitve, potrebne za uporabo Razor komponent.
