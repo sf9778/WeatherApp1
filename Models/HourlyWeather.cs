@@ -23,4 +23,5 @@ public class HourlyWeather
 
     [JsonPropertyName("wind_speed_10m")]
     public List<double>? WindSpeed { get; set; }
+    public List<string> WeatherDescription { get; set; } = new List<string>();
 }

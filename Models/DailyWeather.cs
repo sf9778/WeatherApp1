@@ -21,8 +21,9 @@ public class DailyWeather
     public List<double>? MinApparentTemperature { get; set; }
 
     [JsonPropertyName("weather_code")]
-    public List<int>? WeatherCode { get; set; }
+    public List<int>? WeatherCode { get; set; }//Nullable, ker je odvisen od podatkov, ki jih vrne API.
 
     [JsonPropertyName("wind_speed_10m_max")]
     public List<double>? MaxWindSpeed { get; set; }
+    public List<string> WeatherDescription { get; set; } = new List<string>();//Ni nullable, ker seznam ustvari aplikacija sama in vanj dodaja besedilne opise
 }

@@ -67,7 +67,24 @@ public class WeatherService
 
         var response = await _weatherHttpClient.GetFromJsonAsync<OpenMeteoWeatherResponse>(requestUri);
 
-        return response?.Hourly;
+        var responseHourly = response?.Hourly;
+        //Preveri, ali je odgovor API-ja oziroma njegova lastnost Hourly enaka null
+        if (responseHourly is null)
+        {
+            return null;
+        }
+
+        //Ker je WeatherCode definiran kot List<int>?, preverimo, ali seznam obstaja, preden začnemo dostopati do njegovih elementov.
+        if (responseHourly.WeatherCode is not null)
+        {
+            //Za vsak element seznama WeatherCode ustvari ustrezen besedilni opis in rezultat shrani v seznam WeatherDescription
+            foreach (var weatherCode in responseHourly.WeatherCode)
+            {
+                responseHourly.WeatherDescription.Add(_weatherCodeService.GetDescription(weatherCode));
+            }
+        }
+
+        return responseHourly;
     }
 
     //Pridobi dnevne vremenske podatke za določeno lokacijo (geografsko širino in dolžino) iz Open-Meteo API-ja.
@@ -81,7 +98,29 @@ public class WeatherService
 
         var response = await _weatherHttpClient.GetFromJsonAsync<OpenMeteoWeatherResponse>(requestUri);
 
-        return response?.Daily;
+        //Pridobi objekt Daily iz odgovora API-ja
+        var responseDaily = response?.Daily;
+
+        //Preveri, ali objekt Daily obstaja
+        if (responseDaily is null)
+        {
+            return null;
+        }
+
+        //Pridobi seznam vremenskih kod
+        var weatherCodes = responseDaily.WeatherCode;
+
+        //Preveri, ali seznam vremenskih kod obstaja
+        if (weatherCodes is not null)
+        {
+            //Za vsak element seznama WeatherCode ustvari ustrezen besedilni opis & ga shrani v seznam WeatherDescription
+            foreach (var weatherCode in weatherCodes)
+            {
+                responseDaily.WeatherDescription.Add(_weatherCodeService.GetDescription(weatherCode));
+            }
+        }
+
+        return responseDaily;
     }
 
     //Pridobi podatke o kakovosti zraka za določeno lokacijo (geografsko širino in dolžino) iz Open-Meteo API-ja.

@@ -1,5 +1,8 @@
 //Datoteka predstavlja vstopno točko aplikacije in konfiguracijo storitev, ki jih bo aplikacija uporabljala.
 
+using WeatherApp.Models;
+using Microsoft.AspNetCore.Identity;
+
 //uvozi imenski prostor, v katerem je definirana komponenta App.
 using WeatherApp.Components;
 //uvozi imenski prostor, v katerem je definirana komponenta WeatherApp.
@@ -7,6 +10,22 @@ using WeatherApp.Services;
 
 //ustvari objekt, ki omogoča konfiguriranje aplikacije in njenih storitev.
 var builder = WebApplication.CreateBuilder(args);
+
+/*Registracija storitve (osnovne komponente ASP.NET Core Identity za upravljanje uporabnikov tipa ApplicationUser), ki je potrebna za upravljanje
+uporabniških računov & preverjanje pristnosti uporabnikov.*/
+/*builder.Services.AddIdentityCore<ApplicationUser>(options =>
+{
+    options.User.RequireUniqueEmail = true;//Zahteva unikatnih e-poštnih naslovov uporabnikov
+});*/
+
+// Registracija storitev za preverjanje pristnosti s piškotki Identity.
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+
+// Registracija storitev za avtorizacijo.
+builder.Services.AddAuthorization();
+
+// Omogočanje posredovanja stanja preverjanja pristnosti komponentam Blazor.
+builder.Services.AddCascadingAuthenticationState();
 
 //Registracija razreda WeatherService kot tipiziranega odjemalca z uporabo HttpClientFactory.
 /*builder.Services.AddHttpClient<WeatherService>(client =>
@@ -29,8 +48,8 @@ builder.Services.AddHttpClient("WeatherApi", client =>
     });
 
 builder.Services.AddScoped<WeatherService>();
-
 builder.Services.AddScoped<WeatherCodeService>();
+builder.Services.AddScoped<WeatherAlertService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()//registrira storitve, potrebne za uporabo Razor komponent.
@@ -50,6 +69,11 @@ if (!app.Environment.IsDevelopment())//konfigurira obravnavo napak in HSTS (HTTP
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 //preusmerja zahteve HTTP na HTTPS.
 app.UseHttpsRedirection();
+// Preverjanje pristnosti uporabnika.
+app.UseAuthentication();
+
+// Preverjanje dovoljenj za dostop do aplikacijskih virov.
+app.UseAuthorization();
 
 //omogoči uporabo zaščite pred napadi CSRF.
 app.UseAntiforgery();
@@ -92,6 +116,20 @@ app.MapGet("/test-air-quality", async (WeatherService weatherService) =>
     return airQuality is null
         ? Results.NotFound()
         : Results.Ok(airQuality);
+});
+
+app.MapGet("/test-weather-alerts", async (WeatherService weatherService, WeatherAlertService weatherAlertService) =>
+{
+    var hourlyWeather = await weatherService.GetHourlyWeatherAsync(83.53, 13.419);
+
+    if (hourlyWeather is null)
+    {
+        return Results.NotFound();
+    }
+
+    var alerts = weatherAlertService.GetAlerts(hourlyWeather);
+
+    return Results.Ok(alerts);
 });
 
 app.Run();//zažene spletno aplikacijo.
