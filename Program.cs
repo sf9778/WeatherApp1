@@ -1,5 +1,6 @@
-//Datoteka predstavlja vstopno točko aplikacije in konfiguracijo storitev, ki jih bo aplikacija uporabljala.
-
+using Microsoft.EntityFrameworkCore;
+using WeatherApp.Data;
+using Microsoft.AspNetCore.Mvc;
 using WeatherApp.Models;
 using Microsoft.AspNetCore.Identity;
 
@@ -11,15 +12,20 @@ using WeatherApp.Services;
 //ustvari objekt, ki omogoča konfiguriranje aplikacije in njenih storitev.
 var builder = WebApplication.CreateBuilder(args);
 
-/*Registracija storitve (osnovne komponente ASP.NET Core Identity za upravljanje uporabnikov tipa ApplicationUser), ki je potrebna za upravljanje
-uporabniških računov & preverjanje pristnosti uporabnikov.*/
-/*builder.Services.AddIdentityCore<ApplicationUser>(options =>
-{
-    options.User.RequireUniqueEmail = true;//Zahteva unikatnih e-poštnih naslovov uporabnikov
-});*/
-
+builder.Services.AddWeatherData(builder.Configuration.GetConnectionString("Weather")
+    ?? throw new InvalidOperationException("Set ConnectionStrings__Weather or use Docker Compose."));
 // Registracija storitev za preverjanje pristnosti s piškotki Identity.
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/";
+    options.Cookie.Name = $"WeatherApp.{builder.Environment.EnvironmentName}";
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+});
 
 // Registracija storitev za avtorizacijo.
 builder.Services.AddAuthorization();
@@ -57,6 +63,13 @@ builder.Services.AddRazorComponents()//registrira storitve, potrebne za uporabo 
 
 //iz konfiguracije ustvari objekt spletne aplikacije.
 var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await db.Database.MigrateAsync();
+    if (app.Environment.IsDevelopment())
+        await scope.ServiceProvider.SeedAdministratorAsync();
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())//konfigurira obravnavo napak in HSTS (HTTP Strict Transport Security) za okolja, ki niso razvojna.
@@ -81,6 +94,41 @@ app.UseAntiforgery();
 app.MapStaticAssets();//registrira preslikavo statičnih datotek.
 app.MapRazorComponents<App>()//določi korensko Razor komponento aplikacije.
     .AddInteractiveServerRenderMode();//omogoči uporabo načina upodabljanja Interactive Server.
+
+app.MapPost("/account", async ([FromForm] string action, [FromForm] string? username,
+    [FromForm] string? password, SignInManager<ApplicationUser> signIn, WeatherData data) =>
+{
+    if (action == "logout")
+    {
+        await signIn.SignOutAsync();
+        return Results.LocalRedirect("/");
+    }
+
+    if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password) ||
+        username.Length > 100 || password.Length > 256)
+        return Results.LocalRedirect("/?error=1");
+
+    var reserved = signIn.UserManager.NormalizeName(username) == "ADMIN";
+    if (reserved && (action == "register" || !app.Environment.IsDevelopment()))
+        return Results.LocalRedirect("/?error=1");
+
+    if (action == "register")
+    {
+        var user = new ApplicationUser { UserName = username };
+        if (await data.TryRegisterAsync(user, password))
+        {
+            await signIn.SignInAsync(user, false);
+            return Results.LocalRedirect("/weather");
+        }
+    }
+    else if (action == "login")
+    {
+        var result = await signIn.PasswordSignInAsync(username, password, false, true);
+        if (result.Succeeded)
+            return Results.LocalRedirect("/weather");
+    }
+    return Results.LocalRedirect("/?error=1");
+});
 
 app.MapGet("/test-weather", async (WeatherService weatherService) =>
 {

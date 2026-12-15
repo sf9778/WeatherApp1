@@ -17,7 +17,19 @@
 <body>
     <Routes />
     <ReconnectModal />
+    <script data-account="@HttpContext.User.Identity?.Name">
+        const account = document.currentScript.dataset.account;
+        const sessions = new BroadcastChannel("weather-account");
+        sessions.onmessage = event => {
+            if (event.data !== account) location.reload();
+        };
+        sessions.postMessage(account);
+    </script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+}
