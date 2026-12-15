@@ -1,0 +1,26 @@
+@if (days == 0)
+{
+    <p>No daily forecast is available.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Date</th><th>Minimum (°C)</th><th>Maximum (°C)</th></tr></thead>
+        <tbody>
+            @for (var i = 0; i < days; i++)
+            {
+                <tr>
+                    <td>@Daily!.Time![i].ToString("yyyy-MM-dd")</td>
+                    <td>@Daily.MinTemperature![i]</td>
+                    <td>@Daily.MaxTemperature![i]</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public WeatherApp.Models.DailyWeather? Daily { get; set; }
+    private int days => Math.Min(Daily?.Time?.Count ?? 0,
+        Math.Min(Daily?.MinTemperature?.Count ?? 0, Daily?.MaxTemperature?.Count ?? 0));
+}

@@ -1,65 +1,155 @@
-﻿@attribute [Authorize]
 @page "/weather"
-@attribute [StreamRendering]
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Security.Claims
+@using WeatherApp.Data
+@inject WeatherApp.Services.WeatherService Service
+@inject WeatherData Data
 
 <PageTitle>Weather</PageTitle>
-
 <h1>Weather</h1>
-
-<p>This component demonstrates showing data.</p>
-
-@if (forecasts == null)
+<fieldset disabled="@busy">
+    <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+        <label>Latitude
+            <input class="form-control" type="number" step="any" min="-90" max="90" @bind="latitude" />
+        </label>
+        <label>Longitude
+            <input class="form-control" type="number" step="any" min="-180" max="180" @bind="longitude" />
+        </label>
+        <button class="btn btn-primary" @onclick="() => LoadAsync(false)">Show forecast</button>
+        <label>Favorite name (optional)
+            <input id="favorite-name" class="form-control" @bind="favoriteName" />
+        </label>
+        <button class="btn btn-outline-primary" @onclick="() => ChangeFavoriteAsync(null)">Save favorite</button>
+        <button class="btn btn-outline-primary" @onclick="() => LoadAsync(true)">Show air quality</button>
+    </div>
+    <h2>Favorites</h2>
+    @foreach (var place in favorites)
+    {
+        <div @key="place.Id">
+            <button class="btn btn-link" @onclick="() => SelectAsync(place)">
+                @if (place.Name != null)
+                {
+                    <strong>@place.Name</strong>@($" ({place.Latitude}, {place.Longitude})")
+                }
+                else
+                {
+                    <text>@place.Latitude, @place.Longitude</text>
+                }
+            </button>
+            <button class="btn btn-sm btn-outline-danger" @onclick="() => ChangeFavoriteAsync(place.Id)">Remove</button>
+        </div>
+    }
+</fieldset>
+<p role="status">@message</p>
+@if (daily != null)
 {
-    <p><em>Loading...</em></p>
-}
-else
-{
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th aria-label="Temperature in Celsius">Temp. (C)</th>
-                <th aria-label="Temperature in Fahrenheit">Temp. (F)</th>
-                <th>Summary</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var forecast in forecasts)
-            {
-                <tr>
-                    <td>@forecast.Date.ToShortDateString()</td>
-                    <td>@forecast.TemperatureC</td>
-                    <td>@forecast.TemperatureF</td>
-                    <td>@forecast.Summary</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <Forecast Daily="daily" />
 }
 
 @code {
-    private WeatherForecast[]? forecasts;
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+    private string userId = "";
+    private string? favoriteName;
+    private decimal? latitude = 46.0569m;
+    private decimal? longitude = 14.5058m;
+    private List<Favorite> favorites = [];
+    private WeatherApp.Models.DailyWeather? daily;
+    private bool busy = true;
+    private string message = "";
 
     protected override async Task OnInitializedAsync()
     {
-        // Simulate asynchronous loading to demonstrate streaming rendering
-        await Task.Delay(800);
-
-        var startDate = DateOnly.FromDateTime(DateTime.Now);
-        var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
-        forecasts = Enumerable.Range(1, 5).Select(index => new WeatherForecast
-        {
-            Date = startDate.AddDays(index),
-            TemperatureC = Random.Shared.Next(-20, 55),
-            Summary = summaries[Random.Shared.Next(summaries.Length)]
-        }).ToArray();
+        userId = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? throw new InvalidOperationException("Sign in first.");
+        favorites = await Data.ListAsync(userId);
+        busy = false;
     }
 
-    private class WeatherForecast
+    private bool Valid()
     {
-        public DateOnly Date { get; set; }
-        public int TemperatureC { get; set; }
-        public string? Summary { get; set; }
-        public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+        if (latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180)
+            return true;
+        message = "Enter a latitude from -90 to 90 and a longitude from -180 to 180.";
+        daily = null;
+        return false;
+    }
+
+    private async Task ChangeFavoriteAsync(int? removeId)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            if (removeId is int id)
+            {
+                await Data.RemoveAsync(userId, id);
+                if (daily == null) message = "";
+            }
+            else if (Valid())
+            {
+                await Data.SaveAsync(userId, latitude!.Value, longitude!.Value, favoriteName);
+                if (daily == null) message = "Favorite saved.";
+            }
+            else
+                return;
+            favorites = await Data.ListAsync(userId);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SelectAsync(Favorite place)
+    {
+        if (busy) return;
+        latitude = place.Latitude;
+        longitude = place.Longitude;
+        favoriteName = place.Name;
+        await LoadAsync(false);
+    }
+
+    private async Task LoadAsync(bool airQuality)
+    {
+        if (busy || !Valid()) return;
+        busy = true;
+        daily = null;
+        message = airQuality ? "Loading air quality…" : "Loading forecast…";
+        try
+        {
+            var lat = latitude!.Value;
+            var lon = longitude!.Value;
+            if (airQuality)
+            {
+                var response = await Service.GetAirQualityAsync((double)lat, (double)lon);
+                if (response?.Current?.EuropeanAQI is not int index)
+                {
+                    message = "No air quality index is available.";
+                    return;
+                }
+                message = $"European Air Quality Index for {lat}, {lon}: {index}";
+            }
+            else
+            {
+                daily = await Service.GetDailyWeatherAsync((double)lat, (double)lon);
+                if (daily is not { Time.Count: > 0, MinTemperature.Count: > 0, MaxTemperature.Count: > 0 })
+                {
+                    daily = null;
+                    message = "No forecast is available.";
+                    return;
+                }
+                message = $"Forecast for {lat}, {lon}";
+            }
+            await Data.CountAsync(userId, lat, lon, airQuality);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            message = "The request failed. Try again.";
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 }
