@@ -1,3 +1,4 @@
+@using System.Collections.Concurrent
 @using System.Globalization
 @using System.Net
 @using WeatherApp.Models
@@ -330,6 +331,11 @@
     private string MapElementId { get; } = $"weather-map-{Guid.NewGuid():N}";
     private DotNetObjectReference<WeatherMap>? dotNetRef;
     private CancellationTokenSource? searchCts;
+    private readonly SemaphoreSlim apiThrottle = new(2, 2);
+    private static readonly TimeSpan StationCacheTtl = TimeSpan.FromMinutes(10);
+    private readonly ConcurrentDictionary<string, CachedEntry<CurrentWeather>> stationCurrentCache = new();
+    private readonly ConcurrentDictionary<string, CachedEntry<HourlyWeather>> stationHourlyCache = new();
+    private readonly ConcurrentDictionary<string, CachedEntry<AirQualityResponse>> stationAirCache = new();
     private bool mapInitialized;
     private bool isLoading;
     private string? errorMessage;
@@ -614,9 +620,9 @@
 
         try
         {
-            var currentTask = WeatherService.GetCurrentWeatherAsync(lat, lon);
-            var hourlyTask = WeatherService.GetHourlyWeatherAsync(lat, lon);
-            var airTask = WeatherService.GetAirQualityAsync(lat, lon);
+            var currentTask = SafeCallAsync(() => WeatherService.GetCurrentWeatherAsync(lat, lon));
+            var hourlyTask = SafeCallAsync(() => WeatherService.GetHourlyWeatherAsync(lat, lon));
+            var airTask = SafeCallAsync(() => WeatherService.GetAirQualityAsync(lat, lon));
 
             await Task.WhenAll(currentTask, hourlyTask, airTask);
 
@@ -770,6 +776,43 @@
         }
     }
 
+    private async Task<T?> SafeCallAsync<T>(Func<Task<T?>> action) where T : class
+    {
+        await apiThrottle.WaitAsync();
+        try
+        {
+            return await action();
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            apiThrottle.Release();
+        }
+    }
+
+    private async Task<T?> GetCachedStationAsync<T>(
+        ConcurrentDictionary<string, CachedEntry<T>> cache,
+        string key,
+        Func<Task<T?>> fetcher) where T : class
+    {
+        if (cache.TryGetValue(key, out var entry) && DateTimeOffset.UtcNow - entry.FetchedAt < StationCacheTtl)
+        {
+            return entry.Data;
+        }
+
+        var fresh = await SafeCallAsync(fetcher);
+        if (fresh is not null)
+        {
+            cache[key] = new CachedEntry<T>(fresh, DateTimeOffset.UtcNow);
+            return fresh;
+        }
+
+        return entry?.Data;
+    }
+
     private async Task<List<OverlayPoint>> BuildOverlayPointsAsync(string overlayName)
     {
         var stations = RegionalStations.ToList();
@@ -779,65 +822,70 @@
         {
             var tasks = stations.Select(async s =>
             {
-                var aq = await WeatherService.GetAirQualityAsync(s.Lat, s.Lon);
-                int? eaqi = aq?.Current?.EuropeanAQI;
-                double? pm10 = aq?.Current?.PM10;
+                var aq = await GetCachedStationAsync(stationAirCache, s.Name, () => WeatherService.GetAirQualityAsync(s.Lat, s.Lon));
+                if (aq?.Current is null) return null;
+                int? eaqi = aq.Current.EuropeanAQI;
+                double? pm10 = aq.Current.PM10;
                 return new OverlayPoint(
                     s.Name, s.Lat, s.Lon,
                     eaqi,
                     eaqi?.ToString() ?? "N/A",
                     $"EAQI: {eaqi?.ToString() ?? "N/A"} | PM10: {pm10?.ToString("F1", CultureInfo.InvariantCulture) ?? "-"} µg/m³");
             });
-            return (await Task.WhenAll(tasks)).ToList();
+            return (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
         }
 
         if (overlayName == "temperature")
         {
             var tasks = stations.Select(async s =>
             {
-                double temp;
+                double? temp;
                 if (selectedHourIndex == 0)
                 {
-                    var w = await WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon);
-                    temp = w?.Temperature ?? 0;
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    temp = w?.Temperature;
                 }
                 else
                 {
-                    var h = await WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon);
-                    temp = h?.Temperature is not null && hourIdx < h.Temperature.Count ? h.Temperature[hourIdx] : 0;
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    temp = h?.Temperature is not null && hourIdx < h.Temperature.Count ? h.Temperature[hourIdx] : null;
                 }
+
+                if (temp is null) return null;
                 return new OverlayPoint(
                     s.Name, s.Lat, s.Lon,
-                    temp,
-                    $"{temp.ToString("F0", CultureInfo.InvariantCulture)}°",
-                    $"Temperatura: {temp.ToString("F1", CultureInfo.InvariantCulture)} °C");
+                    temp.Value,
+                    $"{temp.Value.ToString("F0", CultureInfo.InvariantCulture)}°",
+                    $"Temperatura: {temp.Value.ToString("F1", CultureInfo.InvariantCulture)} °C");
             });
-            return (await Task.WhenAll(tasks)).ToList();
+            return (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
         }
 
         if (overlayName == "storms")
         {
             var tasks = stations.Select(async s =>
             {
-                int code;
+                int? code;
                 if (selectedHourIndex == 0)
                 {
-                    var w = await WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon);
-                    code = w?.WeatherCode ?? 0;
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    code = w?.WeatherCode;
                 }
                 else
                 {
-                    var h = await WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon);
-                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : 0;
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : null;
                 }
+
+                if (code is null) return null;
                 return new OverlayPoint(
                     s.Name, s.Lat, s.Lon,
-                    code,
-                    code >= 95 ? "Nevihta" : "Plohe",
-                    $"WMO {code}: {GetWmoDescription(code)}");
+                    code.Value,
+                    code.Value >= 95 ? "Nevihta" : "Plohe",
+                    $"WMO {code.Value}: {GetWmoDescription(code.Value)}");
             });
 
-            var results = await Task.WhenAll(tasks);
+            var results = (await Task.WhenAll(tasks)).OfType<OverlayPoint>();
             return results.Where(r => r.Value >= 80).ToList();
         }
 
@@ -845,22 +893,24 @@
         {
             var tasks = stations.Select(async s =>
             {
-                int code;
+                int? code;
                 if (selectedHourIndex == 0)
                 {
-                    var w = await WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon);
-                    code = w?.WeatherCode ?? 0;
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    code = w?.WeatherCode;
                 }
                 else
                 {
-                    var h = await WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon);
-                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : 0;
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : null;
                 }
-                string risk = code is 96 or 99 ? "Visoko" : code >= 95 ? "Srednje" : "Nizko";
-                return new OverlayPoint(s.Name, s.Lat, s.Lon, code, risk, $"WMO {code}: {GetWmoDescription(code)}");
+
+                if (code is null) return null;
+                string risk = code.Value is 96 or 99 ? "Visoko" : code.Value >= 95 ? "Srednje" : "Nizko";
+                return new OverlayPoint(s.Name, s.Lat, s.Lon, code.Value, risk, $"WMO {code.Value}: {GetWmoDescription(code.Value)}");
             });
 
-            var results = await Task.WhenAll(tasks);
+            var results = (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
             var elevated = results.Where(r => r.Label != "Nizko").ToList();
             return elevated.Count > 0 ? elevated : results.Take(1).ToList();
         }
@@ -929,8 +979,10 @@
         }
 
         dotNetRef?.Dispose();
+        apiThrottle.Dispose();
     }
 
+    private sealed record CachedEntry<T>(T Data, DateTimeOffset FetchedAt);
     private sealed record GeoCoordinates(double Latitude, double Longitude);
     private sealed record StationPoint(string Name, double Lat, double Lon);
     private sealed record HourSnapshot(string TimeLabel, double Temperature, double ApparentTemperature, int RelativeHumidity, double WindSpeed, int WeatherCode, string Description);
