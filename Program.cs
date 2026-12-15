@@ -47,6 +47,12 @@ builder.Services.AddHttpClient("WeatherApi", client =>
         client.BaseAddress = new Uri("https://air-quality-api.open-meteo.com/v1/");
     });
 
+builder.Services.AddHttpClient<GeocodingService>(client =>
+{
+    client.BaseAddress = new Uri("https://geocoding-api.open-meteo.com/v1/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+
 builder.Services.AddScoped<WeatherService>();
 builder.Services.AddScoped<WeatherCodeService>();
 builder.Services.AddScoped<WeatherAlertService>();
