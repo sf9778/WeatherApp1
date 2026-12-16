@@ -1,64 +1,103 @@
 ﻿@page "/weather"
-@attribute [StreamRendering]
+@using System.Globalization
 
-<PageTitle>Weather</PageTitle>
+<PageTitle>Vremenska napoved</PageTitle>
 
-<h1>Weather</h1>
+<div class="weather-page">
+    <header class="weather-header">
+        <div>
+            <p class="eyebrow">7-dnevna napoved</p>
+            <h1>Vreme</h1>
+            <p class="location">Ljubljana</p>
+        </div>
+        <div class="header-date">
+            <span>@Today.ToString("dddd", SlovenianCulture)</span>
+            <strong>@Today.ToString("d. MMMM yyyy", SlovenianCulture)</strong>
+        </div>
+    </header>
 
-<p>This component demonstrates showing data.</p>
-
-@if (forecasts == null)
-{
-    <p><em>Loading...</em></p>
-}
-else
-{
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th aria-label="Temperature in Celsius">Temp. (C)</th>
-                <th aria-label="Temperature in Fahrenheit">Temp. (F)</th>
-                <th>Summary</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var forecast in forecasts)
+    @if (DailyForecasts is null)
+    {
+        <p class="weather-loading"><em>Generiranje vremenskih podatkov...</em></p>
+    }
+    else
+    {
+        <section class="forecast-grid" aria-label="Dnevna vremenska napoved">
+            @foreach (var forecast in DailyForecasts)
             {
-                <tr>
-                    <td>@forecast.Date.ToShortDateString()</td>
-                    <td>@forecast.TemperatureC</td>
-                    <td>@forecast.TemperatureF</td>
-                    <td>@forecast.Summary</td>
-                </tr>
+                <a class="forecast-card" href="/details/@forecast.Date.ToString("yyyy-MM-dd")">
+                    <div class="forecast-card-top">
+                        <span class="forecast-day">
+                            @(forecast.Date == Today
+                                ? "Danes"
+                                : forecast.Date.ToString("dddd", SlovenianCulture))
+                        </span>
+                        <span class="forecast-date">@forecast.Date.ToString("d. MMM", SlovenianCulture)</span>
+                    </div>
+
+                    <div class="weather-icon" aria-hidden="true">@forecast.Icon</div>
+                    <p class="forecast-condition">@forecast.Condition</p>
+
+                    <div class="temperature-range">
+                        <strong>@forecast.MaxTemperature°</strong>
+                        <span>@forecast.MinTemperature°</span>
+                    </div>
+
+                    <div class="forecast-meta">
+                        <span title="Možnost padavin">☂ @forecast.RainChance%</span>
+                        <span title="Veter">↗ @forecast.WindSpeed km/h</span>
+                    </div>
+                </a>
             }
-        </tbody>
-    </table>
-}
+        </section>
+    }
+</div>
 
 @code {
-    private WeatherForecast[]? forecasts;
+    private static readonly CultureInfo SlovenianCulture = CultureInfo.GetCultureInfo("sl-SI");
+    private DateOnly Today { get; } = DateOnly.FromDateTime(DateTime.Today);
+    private List<DailyForecast>? DailyForecasts { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
-        // Simulate asynchronous loading to demonstrate streaming rendering
-        await Task.Delay(500);
-
-        var startDate = DateOnly.FromDateTime(DateTime.Now);
-        var summaries = new[] { "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching" };
-        forecasts = Enumerable.Range(1, 5).Select(index => new WeatherForecast
+        var random = new Random(Today.DayNumber);
+        var conditions = new[]
         {
-            Date = startDate.AddDays(index),
-            TemperatureC = Random.Shared.Next(-20, 55),
-            Summary = summaries[Random.Shared.Next(summaries.Length)]
-        }).ToArray();
+            ("Sončno", "☀️"),
+            ("Delno oblačno", "⛅"),
+            ("Oblačno", "☁️"),
+            ("Plohe", "🌦️"),
+            ("Dež", "🌧️"),
+            ("Nevihta", "⛈️")
+        };
+
+        DailyForecasts = Enumerable.Range(0, 7).Select(offset =>
+        {
+            var date = Today.AddDays(offset);
+            var (condition, icon) = conditions[random.Next(conditions.Length)];
+            var maxTemperature = random.Next(9, 28);
+
+            return new DailyForecast
+            {
+                Date = date,
+                Condition = condition,
+                Icon = icon,
+                MinTemperature = maxTemperature - random.Next(5, 10),
+                MaxTemperature = maxTemperature,
+                RainChance = random.Next(5, 91),
+                WindSpeed = random.Next(4, 31)
+            };
+        }).ToList();
     }
 
-    private class WeatherForecast
+    private sealed class DailyForecast
     {
-        public DateOnly Date { get; set; }
-        public int TemperatureC { get; set; }
-        public string? Summary { get; set; }
-        public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+        public DateOnly Date { get; init; }
+        public string Condition { get; init; } = string.Empty;
+        public string Icon { get; init; } = string.Empty;
+        public int MinTemperature { get; init; }
+        public int MaxTemperature { get; init; }
+        public int RainChance { get; init; }
+        public int WindSpeed { get; init; }
     }
 }

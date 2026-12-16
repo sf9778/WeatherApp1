@@ -50,6 +50,335 @@ h1:focus {
     border-color: #929292;
 }
 
+.weather-page,
+.details-page {
+    max-width: 1180px;
+    margin: 0 auto;
+    color: #183047;
+}
+
+.weather-header,
+.details-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    margin-bottom: 1.5rem;
+}
+
+.weather-header h1,
+.details-header h1 {
+    margin: 0;
+    font-size: clamp(2.2rem, 5vw, 4.2rem);
+    line-height: 1;
+    color: #10283d;
+}
+
+.eyebrow {
+    margin: 0 0 .5rem;
+    color: #4d83a8;
+    font-size: .78rem;
+    font-weight: 800;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+
+.location {
+    margin: .65rem 0 0;
+    color: #648096;
+}
+
+.header-date {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    padding-bottom: .25rem;
+    color: #648096;
+}
+
+.header-date strong {
+    margin-top: .2rem;
+    color: #183047;
+}
+
+.forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(130px, 1fr));
+    gap: .8rem;
+}
+
+.forecast-card {
+    min-width: 0;
+    padding: 1.15rem;
+    border: 1px solid #dde7ef;
+    border-radius: 18px;
+    background: #fff;
+    color: inherit;
+    text-decoration: none;
+    box-shadow: 0 8px 28px rgba(35, 73, 105, .06);
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.forecast-card:hover,
+.forecast-card:focus {
+    transform: translateY(-4px);
+    border-color: #79acd1;
+    box-shadow: 0 14px 32px rgba(35, 73, 105, .13);
+    color: inherit;
+}
+
+.forecast-card-top {
+    display: flex;
+    flex-direction: column;
+}
+
+.forecast-day {
+    font-weight: 800;
+    text-transform: capitalize;
+}
+
+.forecast-date {
+    margin-top: .15rem;
+    color: #7e94a5;
+    font-size: .82rem;
+}
+
+.weather-icon,
+.details-summary-icon,
+.hourly-icon {
+    display: grid;
+    place-items: center;
+}
+
+.weather-icon {
+    height: 86px;
+    font-size: 3.6rem;
+}
+
+.forecast-condition {
+    min-height: 2.5rem;
+    margin: .1rem 0 .8rem;
+    text-align: center;
+    color: #648096;
+    font-size: .86rem;
+}
+
+.temperature-range {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: .5rem;
+}
+
+.temperature-range strong {
+    font-size: 1.8rem;
+}
+
+.temperature-range span {
+    color: #91a2af;
+}
+
+.forecast-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: .3rem;
+    margin-top: 1rem;
+    padding-top: .75rem;
+    border-top: 1px solid #edf2f6;
+    color: #648096;
+    font-size: .76rem;
+}
+
+.back-link {
+    display: inline-block;
+    margin-bottom: 1.6rem;
+    color: #4d83a8;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.back-link:hover {
+    color: #245d84;
+}
+
+.details-summary-icon {
+    width: 106px;
+    height: 106px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #edf7ff, #dceeff);
+    font-size: 4.5rem;
+    box-shadow: 0 12px 30px rgba(49, 121, 170, .12);
+}
+
+.details-current {
+    display: grid;
+    grid-template-columns: 2fr repeat(3, 1fr);
+    align-items: center;
+    margin-bottom: 2rem;
+    overflow: hidden;
+    border: 1px solid #dde7ef;
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 8px 28px rgba(35, 73, 105, .06);
+}
+
+.current-temperature,
+.detail-stat {
+    min-height: 120px;
+    padding: 1.4rem;
+}
+
+.current-temperature {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    background: linear-gradient(135deg, #eef7ff, #f8fbff);
+}
+
+.current-temperature strong {
+    font-size: 3.2rem;
+    line-height: 1;
+}
+
+.current-temperature span {
+    margin-top: .45rem;
+    color: #648096;
+}
+
+.detail-stat {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-left: 1px solid #edf2f6;
+}
+
+.detail-stat span,
+.hourly-metric span {
+    color: #7e94a5;
+    font-size: .78rem;
+}
+
+.detail-stat strong {
+    margin-top: .35rem;
+    font-size: 1.15rem;
+}
+
+.hourly-section h2 {
+    margin: 0 0 .8rem;
+    font-size: 1.25rem;
+}
+
+.hourly-list {
+    overflow: hidden;
+    border: 1px solid #dde7ef;
+    border-radius: 18px;
+    background: #fff;
+}
+
+.hourly-row {
+    display: grid;
+    grid-template-columns: 70px 1.7fr .7fr repeat(3, 1fr);
+    align-items: center;
+    min-height: 68px;
+    padding: .55rem 1rem;
+    border-bottom: 1px solid #edf2f6;
+}
+
+.hourly-row:last-child {
+    border-bottom: 0;
+}
+
+.hourly-row time {
+    font-weight: 800;
+}
+
+.hourly-condition {
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+}
+
+.hourly-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 1.7rem;
+}
+
+.hourly-temperature {
+    font-size: 1.15rem;
+}
+
+.hourly-metric {
+    display: flex;
+    flex-direction: column;
+}
+
+.hourly-metric strong {
+    margin-top: .15rem;
+}
+
+.details-error {
+    padding: 2rem;
+    border-radius: 18px;
+    background: #fff;
+}
+
+@media (max-width: 1100px) {
+    .forecast-grid {
+        grid-template-columns: repeat(4, minmax(150px, 1fr));
+    }
+}
+
+@media (max-width: 700px) {
+    .weather-header,
+    .details-header {
+        align-items: flex-start;
+    }
+
+    .header-date {
+        display: none;
+    }
+
+    .forecast-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .details-summary-icon {
+        width: 78px;
+        height: 78px;
+        font-size: 3.2rem;
+    }
+
+    .details-current {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .current-temperature {
+        grid-column: 1 / -1;
+    }
+
+    .detail-stat {
+        min-height: 95px;
+        border-left: 0;
+        border-top: 1px solid #edf2f6;
+    }
+
+    .hourly-row {
+        grid-template-columns: 58px 1.5fr .6fr;
+        padding: .65rem .7rem;
+    }
+
+    .hourly-metric {
+        display: none;
+    }
+}
+
+@media (max-width: 430px) {
+    .forecast-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .form-floating > .form-control-plaintext::placeholder, .form-floating > .form-control::placeholder {
     color: var(--bs-secondary-color);
     text-align: end;

@@ -1,0 +1,159 @@
+@page "/details/{DateText}"
+@using System.Globalization
+
+<PageTitle>Podrobnosti vremena</PageTitle>
+
+<div class="details-page">
+    <a class="back-link" href="/weather">← Nazaj na dnevno napoved</a>
+
+    @if (SelectedDate is null)
+    {
+        <div class="details-error">
+            <h1>Datum ni veljaven</h1>
+            <p>Izbrani datum ni mogoče prikazati.</p>
+        </div>
+    }
+    else
+    {
+        <header class="details-header">
+            <div>
+                <p class="eyebrow">Podrobna napoved po urah</p>
+                <h1>@SelectedDate.Value.ToString("dddd", SlovenianCulture)</h1>
+                <p class="location">@SelectedDate.Value.ToString("d. MMMM yyyy", SlovenianCulture) · Ljubljana</p>
+            </div>
+            <div class="details-summary-icon" aria-hidden="true">@DailyConditionIcon</div>
+        </header>
+
+        <section class="details-current" aria-label="Povzetek izbranega dne">
+            <div class="current-temperature">
+                <strong>@DailyMaxTemperature°</strong>
+                <span>@DailyCondition</span>
+            </div>
+            <div class="detail-stat">
+                <span>Najnižja</span>
+                <strong>@DailyMinTemperature°</strong>
+            </div>
+            <div class="detail-stat">
+                <span>Padavine</span>
+                <strong>@DailyRainChance%</strong>
+            </div>
+            <div class="detail-stat">
+                <span>Veter</span>
+                <strong>@DailyWindSpeed km/h</strong>
+            </div>
+        </section>
+
+        <section class="hourly-section">
+            <h2>Napoved po urah</h2>
+            <div class="hourly-list" aria-label="Urna vremenska napoved">
+                @foreach (var hour in HourlyForecastItems)
+                {
+                    <article class="hourly-row">
+                        <time datetime="@hour.DateTime.ToString("s")">@hour.DateTime.ToString("HH:mm")</time>
+                        <div class="hourly-condition">
+                            <span class="hourly-icon" aria-hidden="true">@hour.Icon</span>
+                            <span>@hour.Condition</span>
+                        </div>
+                        <strong class="hourly-temperature">@hour.Temperature°</strong>
+                        <div class="hourly-metric">
+                            <span>Vlaga</span>
+                            <strong>@hour.Humidity%</strong>
+                        </div>
+                        <div class="hourly-metric">
+                            <span>Padavine</span>
+                            <strong>@hour.RainChance%</strong>
+                        </div>
+                        <div class="hourly-metric">
+                            <span>Veter</span>
+                            <strong>@hour.WindSpeed km/h</strong>
+                        </div>
+                    </article>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? DateText { get; set; }
+
+    private static readonly CultureInfo SlovenianCulture = CultureInfo.GetCultureInfo("sl-SI");
+    private DateOnly? SelectedDate { get; set; }
+    private List<HourlyForecast> HourlyForecastItems { get; set; } = [];
+    private string DailyCondition { get; set; } = string.Empty;
+    private string DailyConditionIcon { get; set; } = string.Empty;
+    private int DailyMinTemperature { get; set; }
+    private int DailyMaxTemperature { get; set; }
+    private int DailyRainChance { get; set; }
+    private int DailyWindSpeed { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (!DateOnly.TryParseExact(
+                DateText,
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var date))
+        {
+            SelectedDate = null;
+            return;
+        }
+
+        SelectedDate = date;
+        var random = new Random(date.DayNumber);
+
+        var conditions = new[]
+        {
+            ("Sončno", "☀️"),
+            ("Delno oblačno", "⛅"),
+            ("Oblačno", "☁️"),
+            ("Plohe", "🌦️"),
+            ("Dež", "🌧️"),
+            ("Nevihta", "⛈️")
+        };
+
+        var (dailyCondition, dailyIcon) = conditions[random.Next(conditions.Length)];
+        DailyCondition = dailyCondition;
+        DailyConditionIcon = dailyIcon;
+        DailyMaxTemperature = random.Next(9, 28);
+        DailyMinTemperature = DailyMaxTemperature - random.Next(5, 10);
+        DailyRainChance = random.Next(5, 91);
+        DailyWindSpeed = random.Next(4, 31);
+
+        var middleOfDay = 15;
+        HourlyForecastItems = Enumerable.Range(0, 24).Select(hour =>
+        {
+            var temperatureOffset = (int)Math.Round(-Math.Abs(hour - middleOfDay) * 0.55);
+            var temperature = DailyMaxTemperature + temperatureOffset - random.Next(0, 3);
+            var humidity = Math.Clamp(random.Next(45, 96) - temperatureOffset * 2, 35, 100);
+            var rainChance = DailyRainChance + random.Next(-20, 21);
+            rainChance = Math.Clamp(rainChance, 0, 100);
+            var conditionIndex = random.Next(conditions.Length);
+            var (condition, icon) = conditions[conditionIndex];
+
+            return new HourlyForecast
+            {
+                DateTime = new DateTime(date.Year, date.Month, date.Day, hour, 0, 0),
+                Temperature = temperature,
+                Humidity = humidity,
+                RainChance = rainChance,
+                WindSpeed = Math.Clamp(DailyWindSpeed + random.Next(-8, 9), 2, 45),
+                Condition = condition,
+                Icon = icon
+            };
+        }).ToList();
+    }
+
+    private sealed class HourlyForecast
+    {
+        public DateTime DateTime { get; init; }
+        public int Temperature { get; init; }
+        public int Humidity { get; init; }
+        public int RainChance { get; init; }
+        public int WindSpeed { get; init; }
+        public string Condition { get; init; } = string.Empty;
+        public string Icon { get; init; } = string.Empty;
+    }
+}
