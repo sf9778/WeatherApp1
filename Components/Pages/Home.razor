@@ -1,7 +1,33 @@
-﻿@page "/"
+@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>WeatherApp</PageTitle>
+<h1>WeatherApp</h1>
+<AuthorizeView>
+    <Authorized>
+        <p>Signed in as @context.User.Identity?.Name. <a href="/weather">Open weather</a></p>
+        <form method="post" action="/account">
+            <AntiforgeryToken />
+            <button class="btn btn-outline-secondary" name="action" value="logout">Sign out</button>
+        </form>
+    </Authorized>
+    <NotAuthorized>
+        @if (Error != null)
+        {
+            <p role="alert">The account request failed. Check your username and password.</p>
+        }
+        <form method="post" action="/account" style="max-width: 28rem">
+            <AntiforgeryToken />
+            <label for="username">Username</label>
+            <input id="username" class="form-control mb-3" name="username" required maxlength="100" />
+            <label for="password">Password</label>
+            <input id="password" class="form-control" name="password" type="password" maxlength="256" required />
+            <p class="form-text">Use at least six characters. Include uppercase and lowercase letters, a digit and a symbol.</p>
+            <button class="btn btn-primary" name="action" value="login">Sign in</button>
+            <button class="btn btn-outline-primary" name="action" value="register">Register</button>
+        </form>
+    </NotAuthorized>
+</AuthorizeView>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app.
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+}

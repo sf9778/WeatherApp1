@@ -1,0 +1,51 @@
+@page "/admin"
+@using Microsoft.EntityFrameworkCore
+@using WeatherApp.Data
+@attribute [Authorize(Roles = DataRegistration.Administrator)]
+@inject ApplicationDbContext Db
+
+<PageTitle>Statistics</PageTitle>
+<h1>Statistics</h1>
+<p>Registered accounts: @accounts</p>
+<h2>@day.ToString("yyyy-MM-dd") (UTC)</h2>
+<table class="table">
+    <tbody>
+        <tr><th>Active users</th><td>@usage.ActiveUsers</td></tr>
+        <tr><th>Forecast requests</th><td>@usage.Requests</td></tr>
+        <tr><th>Air quality requests</th><td>@usage.AirQualityRequests</td></tr>
+        <tr><th>New registrations</th><td>@usage.Registrations</td></tr>
+        <tr><th>Favorites added</th><td>@usage.FavoritesAdded</td></tr>
+    </tbody>
+</table>
+<h2>Most requested areas</h2>
+@if (areas.Count == 0)
+{
+    <p>No area requests today.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Latitude</th><th>Longitude</th><th>Requests</th></tr></thead>
+        <tbody>
+            @foreach (var area in areas)
+            {
+                <tr><td>@area.Latitude</td><td>@area.Longitude</td><td>@area.Requests</td></tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private readonly DateOnly day = DateOnly.FromDateTime(DateTime.UtcNow);
+    private int accounts;
+    private DailyUsage usage = new();
+    private List<AreaUsage> areas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = await Db.Users.CountAsync();
+        usage = await Db.Usage.FindAsync(day) ?? new();
+        areas = await Db.Areas.Where(a => a.Day == day).OrderByDescending(a => a.Requests)
+            .ThenBy(a => a.Latitude).ThenBy(a => a.Longitude).Take(10).ToListAsync();
+    }
+}

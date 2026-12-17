@@ -19,4 +19,5 @@ public class CurrentWeather//Vsebuje trenutne vremenske podatke & predstavlja ob
 
     [JsonPropertyName("wind_speed_10m")]
     public double WindSpeed { get; set; }
+    public string WeatherDescription { get; set; } = string.Empty;
 }

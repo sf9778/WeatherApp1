@@ -1,0 +1,56 @@
+@using WeatherApp.Models
+@using WeatherApp.Services
+
+<div class="details-page">
+    <header class="details-header">
+        <div>
+            <p class="eyebrow">Hourly forecast</p>
+            <h2>@Date.ToString("dddd, d MMMM yyyy")</h2>
+        </div>
+        <div class="details-summary-icon" aria-hidden="true">@WeatherCodeService.Icon(Daily.WeatherCode, Day)</div>
+    </header>
+    <section class="details-current" aria-label="Daily summary">
+        <div class="current-temperature">
+            <strong>@Daily.MaxTemperature![Day]°</strong>
+            <span>@Daily.WeatherDescription.ElementAtOrDefault(Day)</span>
+        </div>
+        <div class="detail-stat"><span>Minimum</span><strong>@Daily.MinTemperature![Day]°</strong></div>
+        <div class="detail-stat"><span>Precipitation</span><strong>@Value(Daily.PrecipitationProbabilityMax, Day, "%")</strong></div>
+        <div class="detail-stat"><span>Wind</span><strong>@Value(Daily.MaxWindSpeed, Day, " km/h")</strong></div>
+    </section>
+    @if (Hourly?.Time == null || !Hourly.Time.Any(t => t.Date == Date))
+    {
+        <p>No hourly forecast is available for this day.</p>
+    }
+    else
+    {
+        <section class="hourly-list" aria-label="Hourly forecast">
+            @for (var i = 0; i < Hourly.Time.Count; i++)
+            {
+                var time = Hourly.Time[i];
+                if (time.Date != Date) continue;
+                <article class="hourly-row">
+                    <time datetime="@time.ToString("s")">@time.ToString("HH:mm")</time>
+                    <div class="hourly-condition">
+                        <span class="hourly-icon" aria-hidden="true">@WeatherCodeService.Icon(Hourly.WeatherCode, i)</span>
+                        <span>@Hourly.WeatherDescription.ElementAtOrDefault(i)</span>
+                    </div>
+                    <strong class="hourly-temperature">@Value(Hourly.Temperature, i, "°")</strong>
+                    <div class="hourly-metric"><span>Humidity</span><strong>@Value(Hourly.RelativeHumidity, i, "%")</strong></div>
+                    <div class="hourly-metric"><span>Precipitation</span><strong>@Value(Hourly.PrecipitationProbability, i, "%")</strong></div>
+                    <div class="hourly-metric"><span>Wind</span><strong>@Value(Hourly.WindSpeed, i, " km/h")</strong></div>
+                </article>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DailyWeather Daily { get; set; } = default!;
+    [Parameter] public int Day { get; set; }
+    [Parameter] public HourlyWeather? Hourly { get; set; }
+    private DateTime Date => Daily.Time![Day].Date;
+
+    internal static string Value<T>(List<T>? values, int index, string unit) =>
+        values != null && index < values.Count ? $"{values[index]}{unit}" : "—";
+}

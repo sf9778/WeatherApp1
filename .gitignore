@@ -13,3 +13,6 @@ obj/
 # Local configuration and secrets
 .env
 .env.*
+
+# SSL certificates
+/docker/nginx/certs/

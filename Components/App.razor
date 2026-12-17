@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -7,6 +7,7 @@
     <base href="/" />
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["WeatherApp.styles.css"]" />
     <ImportMap />
@@ -17,7 +18,21 @@
 <body>
     <Routes />
     <ReconnectModal />
+    <script data-account="@HttpContext.User.Identity?.Name">
+        const account = document.currentScript.dataset.account;
+        const sessions = new BroadcastChannel("weather-account");
+        sessions.onmessage = event => {
+            if (event.data !== account) location.reload();
+        };
+        sessions.postMessage(account);
+    </script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="@Assets["js/map.js"]"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+}

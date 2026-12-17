@@ -7,6 +7,10 @@ namespace WeatherApp.Services;
 /// </summary>
 public interface IWeatherService
 {
+    Task<HourlyWeather?> GetHourlyWeatherAsync(double latitude, double longitude, CancellationToken cancellationToken = default);
+
+    Task<DailyWeather?> GetDailyWeatherAsync(double latitude, double longitude, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Pridobi trenutne vremenske podatke za podano geografsko širino in dolžino.
     /// </summary>

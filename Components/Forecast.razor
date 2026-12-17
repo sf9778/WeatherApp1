@@ -1,0 +1,59 @@
+@using WeatherApp.Models
+@using WeatherApp.Components.Pages
+@using WeatherApp.Services
+
+@if (days == 0)
+{
+    <p>No daily forecast is available.</p>
+}
+else if (selected is int day)
+{
+    <button class="btn btn-link back-link" @onclick="() => selected = null">← Back to daily forecast</button>
+    <Details Daily="Daily!" Day="day" Hourly="Hourly" />
+}
+else
+{
+    <section class="weather-page" aria-label="Daily forecast">
+        <header class="weather-header">
+            <div>
+                <p class="eyebrow">Daily forecast</p>
+                @if (Current != null)
+                {
+                    <h2>Now · @Current.Temperature°C · @Current.WeatherDescription</h2>
+                }
+            </div>
+        </header>
+        <div class="forecast-grid">
+            @for (var i = 0; i < days; i++)
+            {
+                var index = i;
+                var date = Daily!.Time![i];
+                <button class="forecast-card" @onclick="() => selected = index">
+                    <span class="forecast-card-top">
+                        <span class="forecast-day">@date.ToString("dddd")</span>
+                        <time class="forecast-date" datetime="@date.ToString("yyyy-MM-dd")">@date.ToString("d MMM")</time>
+                    </span>
+                    <span class="weather-icon" aria-hidden="true">@WeatherCodeService.Icon(Daily.WeatherCode, i)</span>
+                    <span class="forecast-condition">@Daily.WeatherDescription.ElementAtOrDefault(i)</span>
+                    <span class="temperature-range">
+                        <strong>@Daily.MaxTemperature![i]°</strong>
+                        <span>@Daily.MinTemperature![i]°</span>
+                    </span>
+                    <span class="forecast-meta">
+                        <span title="Precipitation probability">☂ @Details.Value(Daily.PrecipitationProbabilityMax, i, "%")</span>
+                        <span title="Wind speed">↗ @Details.Value(Daily.MaxWindSpeed, i, " km/h")</span>
+                    </span>
+                </button>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public DailyWeather? Daily { get; set; }
+    [Parameter] public HourlyWeather? Hourly { get; set; }
+    [Parameter] public CurrentWeather? Current { get; set; }
+    private int? selected;
+    private int days => Math.Min(Daily?.Time?.Count ?? 0,
+        Math.Min(Daily?.MinTemperature?.Count ?? 0, Daily?.MaxTemperature?.Count ?? 0));
+}

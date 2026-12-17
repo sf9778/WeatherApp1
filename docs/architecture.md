@@ -9,7 +9,7 @@ Ta dokument opisuje sistemsko arhitekturo, glavne komponente, podatkovne tokove 
 WeatherApp je spletna aplikacija v načinu **Blazor Interactive Server**, ki uporabnikom omogoča:
 - pregled trenutnega vremena, urne in dnevne napovedi ter kakovosti zraka prek zunanjih storitev **Open-Meteo API**,
 - interaktiven **Leaflet zemljevid** s prekrivnimi sloji (kakovost zraka, temperatura, nevihte, toča),
-- iskanje lokacij, shranjevanje priljubljenih lokacij in obvestila za prijavljene uporabnike (**ASP.NET Core Identity** + podatkovna baza).
+- iskanje lokacij, shranjevanje priljubljenih lokacij za prijavljene uporabnike (**ASP.NET Core Identity** + podatkovna baza).
 
 ---
 
@@ -21,8 +21,8 @@ flowchart TD
     BlazorUI -->|"SignalR (InteractiveServer)"| AppServices["Aplikacijske storitve (Services/)"]
     BlazorUI -->|"IJSRuntime / JS Interop"| LeafletJS["Leaflet + map.js (wwwroot/js/)"]
 
-    AppServices -->|"IWeatherService + IMemoryCache"| OpenMeteoForecast["Open-Meteo Forecast API"]
-    AppServices -->|"IWeatherService + IMemoryCache"| OpenMeteoAir["Open-Meteo Air Quality API"]
+    AppServices -->|"WeatherService"| OpenMeteoForecast["Open-Meteo Forecast API"]
+    AppServices -->|"WeatherService"| OpenMeteoAir["Open-Meteo Air Quality API"]
     LeafletJS -->|"Tile in radarski sloji"| MapTiles["Zunanji ponudniki slojev (OSM, radar, vreme)"]
 
     AppServices -->|"EF Core + Identity"| Database["Podatkovna baza (Uporabniki, Favoriti, Statistika)"]
@@ -35,55 +35,50 @@ flowchart TD
 | Sloj / Mapa | Odgovornost | Ključne datoteke in gradniki |
 | :--- | :--- | :--- |
 | **Predstavitveni sloj** (`Components/`) | Razor strani, postavitev, interaktivne UI komponente in zemljevid | `App.razor`, `Routes.razor`, `Layout/`, `Pages/` |
-| **JS Interop in statična sredstva** (`wwwroot/`) | Inicializacija Leaflet zemljevida, markerji in prekrivni sloji | `app.css`, `lib/bootstrap/`, `js/map.js` *(načrtovano)* |
-| **Poslovni in storitveni sloj** (`Services/`) | Komunikacija z zunanjimi API-ji, predpomnjenje, obravnava napak, avtentikacija in statistika | `IWeatherService.cs`, `WeatherService.cs` |
+| **JS Interop in statična sredstva** (`wwwroot/`) | Inicializacija Leaflet zemljevida, markerji in prekrivni sloji | `app.css`, `lib/bootstrap/`, `js/map.js` |
+| **Poslovni in storitveni sloj** (`Services/`) | Komunikacija z zunanjimi API-ji, predpomnjenje, obravnava napak, avtentikacija in statistika | `WeatherService.cs`, `GeocodingService.cs`, `Data/WeatherData.cs` |
 | **Podatkovni modeli** (`Models/`) | DTO razredi za deserializacijo JSON odgovorov in domenski modeli | `CurrentWeather.cs`, `HourlyWeather.cs`, `DailyWeather.cs`, `OpenMeteoWeatherResponse.cs`, `AirQualityModels.cs` |
-| **Vstopna točka in DI** (`Program.cs`) | Registracija storitev (`AddHttpClient`, `AddRazorComponents`, predpomnilnik, baza, Identity) in HTTP cevovod | `Program.cs` |
-| **Testiranje** *(načrtovano)* | E2E testi zemljevida (Playwright), testi komponent (bUnit), testi storitev in baze | `WeatherApp.E2E.Tests` *(načrtovano)* |
+| **Vstopna točka in DI** (`Program.cs`) | Registracija storitev (`AddHttpClient`, `AddRazorComponents`, baza, Identity) in HTTP cevovod | `Program.cs` |
+| **Testiranje** | Testi storitev, baze in komponent | `Tests/`, xUnit, bUnit |
 
----
-
-## 4. Tok podatkov: pridobivanje vremena in prikaz na zemljevidu
+## 4. Prikaz vremena na zemljevidu
 
 ```mermaid
 sequenceDiagram
-    participant U as Uporabnik
-    participant C as Blazor komponenta
+    participant C as WeatherMap
     participant JS as Leaflet (map.js)
-    participant WS as IWeatherService (WeatherService)
-    participant Cache as IMemoryCache (načrtovano)
-    participant API as Open-Meteo API
-
-    U->>C: Izbere lokacijo ali klikne na zemljevid
-    JS-->>C: JSInterop callback (latitude, longitude)
-    C->>WS: GetWeatherForecastAsync(lat, lon)
-    WS->>Cache: Preveri predpomnilnik
-    alt Podatki so v predpomnilniku
-        Cache-->>WS: Vrne shranjen odgovor
-    else Podatkov ni v predpomnilniku
-        WS->>API: HTTP GET /v1/forecast (z nastavljenim Timeout)
-        API-->>WS: JSON odgovor
-        WS->>Cache: Shrani odgovor (TTL)
-    end
-    WS-->>C: OpenMeteoWeatherResponse
-    C->>JS: Posodobi marker in prekrivne sloje
-    JS-->>U: Osvežen zemljevid in vremenski podatki
+    participant WS as WeatherService
+    participant API as Open-Meteo
+    JS->>C: Uporabnik izbere lokacijo
+    C->>WS: GetCurrentWeatherAsync(lat, lon)
+    C->>WS: GetHourlyWeatherAsync(lat, lon)
+    C->>WS: GetAirQualityAsync(lat, lon)
+    WS->>API: Zahteve za vreme in kakovost zraka
+    API-->>WS: Odgovori JSON
+    WS-->>C: Podatki za izbrano lokacijo
+    C->>JS: Posodobi zemljevid
 ```
 
----
+## 5. Vmesnik IWeatherService in podatkovni modeli
 
-## 5. Vmesnik `IWeatherService` in podatkovni modeli
+Komponenti `Weather` in `WeatherMap` prek vbrizgavanja odvisnosti uporabljata vmesnik `IWeatherService`.
+Vse metode sprejmejo zemljepisno širino in dolžino (`double latitude, double longitude`) ter izbirni `CancellationToken` za preklic zahteve.
 
-Za ločitev UI komponent od konkretne implementacije API klicev skrbi vmesnik `IWeatherService` (`Services/IWeatherService.cs`):
+| Metoda | Rezultat po `await` |
+| --- | --- |
+| `GetCurrentWeatherAsync` | `CurrentWeather?` |
+| `GetHourlyWeatherAsync` | `HourlyWeather?` |
+| `GetDailyWeatherAsync` | `DailyWeather?` |
+| `GetWeatherForecastAsync` | `OpenMeteoWeatherResponse?` |
+| `GetAirQualityAsync` | `OpenMeteoAirQualityResponse?` |
 
-- `GetCurrentWeatherAsync(double latitude, double longitude, CancellationToken cancellationToken = default)` — vrne `CurrentWeather?`
-- `GetWeatherForecastAsync(double latitude, double longitude, CancellationToken cancellationToken = default)` — vrne `OpenMeteoWeatherResponse?` (trenutno, urno in dnevno napoved)
-- `GetAirQualityAsync(double latitude, double longitude, CancellationToken cancellationToken = default)` — vrne `OpenMeteoAirQualityResponse?` (indeks kakovosti zraka in koncentracije delcev/plinov)
+`GetWeatherForecastAsync` z eno zahtevo pridobi trenutno vreme ter urno in dnevno napoved.
+Stran `Weather` uporabi ta odgovor za dnevne kartice in prikaz po urah. Izbira dneva ne sproži nove zahteve.
+Razred `WeatherService` implementira vmesnik in pridobi podatke prek Open-Meteo Forecast API in Air Quality API.
+`WeatherCodeService` pretvori vremenske kode v besedilne opise.
 
----
+## 6. Dostop in testi
 
-## 6. Varnost, odpornost in testiranje (načrtovano)
-
-- **Odpornost storitev (A2.1)**: `HttpClient` timeout, `IMemoryCache` za razbremenitev API-ja ter zajem `HttpRequestException`, `TaskCanceledException` in `JsonException` z beleženjem prek `ILogger`.
-- **Avtentikacija in avtorizacija (A2.2 / A2.4)**: ASP.NET Core Identity, `[Authorize]` in `AuthorizeView` za shranjevanje priljubljenih lokacij in obvestil.
-- **Kakovost in brskalniki (A3.1 / A3.2)**: avtomatizirani Playwright E2E testi zemljevida v brskalnikih Chromium, Firefox in WebKit, testi komponent z bUnit ter testi storitev in baze.
+ASP.NET Core Identity upravlja uporabniške račune. Vsak uporabnik vidi samo svoje priljubljene lokacije.
+Stran `/admin` je dostopna samo uporabnikom z vlogo `Administrator`.
+Navodila za zagon testov so v [README](../README.md).

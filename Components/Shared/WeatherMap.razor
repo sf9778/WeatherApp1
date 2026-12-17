@@ -1,0 +1,991 @@
+@using System.Collections.Concurrent
+@using System.Globalization
+@using System.Net
+@using WeatherApp.Models
+@using WeatherApp.Services
+@inject IJSRuntime JS
+@inject IWeatherService WeatherService
+@inject GeocodingService GeocodingService
+@implements IAsyncDisposable
+
+<div class="wm-shell">
+    <!-- Full-bleed Leaflet map canvas -->
+    <div id="@MapElementId" class="wm-canvas" data-testid="weather-map" aria-label="Interaktivni vremenski zemljevid"></div>
+
+    <!-- Top-left: Floating Search + Weather Inspector -->
+    <div class="wm-left-stack">
+        <!-- Search bar with integrated GPS button -->
+        <div class="wm-search-wrap">
+            <div class="wm-glass wm-search-bar">
+                <svg class="wm-icon wm-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" stroke-linecap="round" />
+                </svg>
+
+                <input type="search"
+                       class="wm-search-input"
+                       placeholder="Išči mesto (npr. Maribor, Koper …)"
+                       aria-label="Iskanje mesta"
+                       value="@searchQuery"
+                       @oninput="OnSearchInputAsync"
+                       @onfocus="OnSearchFocus"
+                       data-testid="map-search-input" />
+
+                @if (!string.IsNullOrWhiteSpace(searchQuery))
+                {
+                    <button type="button" class="wm-icon-btn" title="Počisti iskanje" aria-label="Počisti iskanje" @onclick="ClearSearch">
+                        <svg class="wm-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M18 6 6 18M6 6l12 12" stroke-linecap="round" />
+                        </svg>
+                    </button>
+                }
+
+                <span class="wm-divider-v" aria-hidden="true"></span>
+
+                <button type="button"
+                        class="wm-icon-btn wm-gps-btn"
+                        title="Uporabi mojo trenutno lokacijo"
+                        aria-label="Uporabi mojo trenutno lokacijo"
+                        @onclick="LocateUserAsync"
+                        data-testid="map-gps-btn">
+                    <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3" />
+                        <path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke-linecap="round" />
+                    </svg>
+                </button>
+            </div>
+
+            @if (showSearchDropdown)
+            {
+                <div class="wm-glass wm-search-dropdown" role="listbox" aria-label="Rezultati iskanja mest">
+                    @if (isSearching)
+                    {
+                        <div class="wm-search-empty">Iskanje …</div>
+                    }
+                    else if (searchResults.Count == 0)
+                    {
+                        <div class="wm-search-empty">Ni najdenih krajev</div>
+                    }
+                    else
+                    {
+                        @foreach (var item in searchResults)
+                        {
+                            <button type="button"
+                                    class="wm-search-item"
+                                    role="option"
+                                    @onclick="() => SelectSearchResultAsync(item)">
+                                <span class="wm-search-name">@item.DisplayName</span>
+                                <span class="wm-search-coords">@item.Latitude.ToString("F2", CultureInfo.InvariantCulture), @item.Longitude.ToString("F2", CultureInfo.InvariantCulture)</span>
+                            </button>
+                        }
+                    }
+                </div>
+            }
+        </div>
+
+        <!-- Floating Weather Inspector -->
+        <section class="wm-glass wm-inspector" aria-label="Podatki za izbrano lokacijo">
+            <div class="wm-inspector-header">
+                <div class="wm-location-meta">
+                    @if (isCurrentLocation)
+                    {
+                        <span class="wm-gps-tag">
+                            <svg class="wm-icon-xs" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" />
+                            </svg>
+                            Trenutna lokacija
+                        </span>
+                    }
+                    <h2 class="wm-city-title">@locationName</h2>
+                    <p class="wm-coords">
+                        @Latitude.ToString("F4", CultureInfo.InvariantCulture)° N, @Longitude.ToString("F4", CultureInfo.InvariantCulture)° E
+                    </p>
+                </div>
+
+                <button type="button"
+                        class="wm-icon-btn wm-fav-btn @(isFavorite ? "is-fav" : "")"
+                        title="@(isFavorite ? "Odstrani iz priljubljenih" : "Dodaj med priljubljene")"
+                        aria-label="@(isFavorite ? "Odstrani iz priljubljenih" : "Dodaj med priljubljene")"
+                        aria-pressed="@isFavorite.ToString().ToLowerInvariant()"
+                        @onclick="ToggleFavoriteAsync">
+                    <svg class="wm-icon" viewBox="0 0 24 24" fill="@(isFavorite ? "currentColor" : "none")" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5-4.7-4.6 6.5-.9L12 3z" stroke-linejoin="round" />
+                    </svg>
+                </button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="wm-inline-alert wm-alert-error" role="alert">
+                    @errorMessage
+                </div>
+            }
+
+            @if (ActiveHourSnapshot is not null)
+            {
+                <div class="wm-hero-row">
+                    <div class="wm-hero-temp-group">
+                        <span class="wm-hero-temp">@ActiveHourSnapshot.Temperature.ToString("F0", CultureInfo.InvariantCulture)°</span>
+                        @if (selectedHourIndex == 0 && selectedWeather is not null)
+                        {
+                            <span class="wm-feels">občutek @selectedWeather.ApparentTemperature.ToString("F0", CultureInfo.InvariantCulture)°</span>
+                        }
+                    </div>
+                    <div class="wm-hero-condition">
+                        <div class="wm-condition-text">@(string.IsNullOrWhiteSpace(ActiveHourSnapshot.Description) ? GetWmoDescription(ActiveHourSnapshot.WeatherCode) : ActiveHourSnapshot.Description)</div>
+                        <div class="wm-time-meta">@(selectedHourIndex == 0 ? "Zdaj" : $"Ob {ActiveHourSnapshot.TimeLabel}")</div>
+                    </div>
+                </div>
+
+                @if (ActiveHourSnapshot.WeatherCode >= 95)
+                {
+                    <div class="wm-inline-alert wm-alert-warn" role="alert">
+                        <svg class="wm-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M12 9v4m0 4h.01M10.3 3.9L1.8 18.4A2 2 0 0 0 3.5 21.4h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <span>@(ActiveHourSnapshot.WeatherCode is 96 or 99 ? "Opozorilo: nevihta s točo (WMO " + ActiveHourSnapshot.WeatherCode + ")" : "Opozorilo: nevihtna aktivnost (WMO " + ActiveHourSnapshot.WeatherCode + ")")</span>
+                    </div>
+                }
+
+                <div class="wm-metrics-grid">
+                    <div>
+                        <span class="wm-metric-label">Veter</span>
+                        <span class="wm-metric-val">@ActiveHourSnapshot.WindSpeed.ToString("F0", CultureInfo.InvariantCulture) km/h</span>
+                    </div>
+                    <div>
+                        <span class="wm-metric-label">Vlažnost</span>
+                        <span class="wm-metric-val">@ActiveHourSnapshot.RelativeHumidity %</span>
+                    </div>
+                    <div>
+                        <span class="wm-metric-label">Občutek</span>
+                        <span class="wm-metric-val">@ActiveHourSnapshot.ApparentTemperature.ToString("F0", CultureInfo.InvariantCulture) °C</span>
+                    </div>
+                </div>
+            }
+            else if (isLoading)
+            {
+                <div class="wm-skeleton-note">Nalaganje vremenskih podatkov …</div>
+            }
+
+            @if (selectedAirQuality is not null)
+            {
+                int? aqi = selectedAirQuality.EuropeanAqi;
+                int barWidth = aqi.HasValue ? Math.Clamp(aqi.Value, 5, 100) : 0;
+                <div class="wm-aqi-section">
+                    <div class="wm-aqi-header">
+                        <span class="wm-metric-label">Kakovost zraka</span>
+                        <span class="wm-aqi-status @GetAqiClass(aqi)">
+                            EAQI @(aqi?.ToString() ?? "N/A") · @GetAqiLabel(aqi)
+                        </span>
+                    </div>
+                    <div class="wm-aqi-track" aria-hidden="true">
+                        <div class="wm-aqi-fill @GetAqiClass(aqi)" style="width: @(barWidth)%"></div>
+                    </div>
+                    <div class="wm-aqi-details">
+                        <span>PM10: @(selectedAirQuality.Pm10?.ToString("F1", CultureInfo.InvariantCulture) ?? "-") µg/m³</span>
+                        <span>O₃: @(selectedAirQuality.Ozone?.ToString("F1", CultureInfo.InvariantCulture) ?? "-") µg/m³</span>
+                    </div>
+                </div>
+            }
+        </section>
+    </div>
+
+    <!-- Top-right: Floating Layer Dock & Minimal Zoom Controls -->
+    <div class="wm-right-stack">
+        <div class="wm-glass wm-layer-dock" role="group" aria-label="Prekrivni sloji zemljevida">
+            <button type="button"
+                    class="wm-layer-btn @(showTemperatureOverlay ? "is-active" : "")"
+                    data-overlay="temperature"
+                    title="Sloj temperature"
+                    aria-label="Sloj temperature"
+                    aria-pressed="@showTemperatureOverlay.ToString().ToLowerInvariant()"
+                    @onclick='() => ToggleOverlayAsync("temperature")'>
+                <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <path d="M14 14.76V5a2 2 0 1 0-4 0v9.76a4 4 0 1 0 4 0z" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Temperatura</span>
+            </button>
+
+            <button type="button"
+                    class="wm-layer-btn @(showAirOverlay ? "is-active" : "")"
+                    data-overlay="air"
+                    title="Sloj kakovosti zraka"
+                    aria-label="Sloj kakovosti zraka"
+                    aria-pressed="@showAirOverlay.ToString().ToLowerInvariant()"
+                    @onclick='() => ToggleOverlayAsync("air")'>
+                <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <path d="M9.6 4.6A2 2 0 1 1 11 8H2m10.6 11.4A2 2 0 1 0 14 16H2m15.7-8.3A2.5 2.5 0 1 1 19.5 12H2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Kakovost zraka</span>
+            </button>
+
+            <button type="button"
+                    class="wm-layer-btn @(showStormsOverlay ? "is-active" : "")"
+                    data-overlay="storms"
+                    title="Sloj neviht"
+                    aria-label="Sloj neviht"
+                    aria-pressed="@showStormsOverlay.ToString().ToLowerInvariant()"
+                    @onclick='() => ToggleOverlayAsync("storms")'>
+                <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>Nevihte</span>
+            </button>
+
+            <button type="button"
+                    class="wm-layer-btn @(showHailOverlay ? "is-active" : "")"
+                    data-overlay="hail"
+                    title="Sloj toče"
+                    aria-label="Sloj toče"
+                    aria-pressed="@showHailOverlay.ToString().ToLowerInvariant()"
+                    @onclick='() => ToggleOverlayAsync("hail")'>
+                <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                    <path d="M17.5 15a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.3 7.5 4 4 0 0 0 7 15h10.5z" stroke-linecap="round" stroke-linejoin="round" />
+                    <circle cx="8.5" cy="19" r="1" fill="currentColor" />
+                    <circle cx="12.5" cy="20" r="1" fill="currentColor" />
+                    <circle cx="16" cy="18.5" r="1" fill="currentColor" />
+                </svg>
+                <span>Toča</span>
+            </button>
+        </div>
+
+        <div class="wm-glass wm-zoom-controls">
+            <button type="button" class="wm-zoom-btn" aria-label="Približaj zemljevid" @onclick="ZoomInAsync">+</button>
+            <button type="button" class="wm-zoom-btn" aria-label="Oddalji zemljevid" @onclick="ZoomOutAsync">−</button>
+        </div>
+    </div>
+
+    <!-- Bottom-right: Minimal Gradient Color Scale Legend -->
+    @if (HasAnyOverlay)
+    {
+        <div class="wm-glass wm-scale-legend" aria-label="Legenda aktivnega sloja">
+            <div class="wm-scale-header">
+                <span>@ActiveScaleInfo.Title</span>
+                <span class="wm-scale-range">@ActiveScaleInfo.Range</span>
+            </div>
+            <div class="wm-scale-bar" style="background: @ActiveScaleInfo.Gradient"></div>
+        </div>
+    }
+
+    <!-- Bottom: 1-Hour Clickable Forecast Strip -->
+    @if (hourlySnapshots.Count > 0)
+    {
+        <div class="wm-bottom-dock">
+            <div class="wm-glass wm-hour-strip-wrap" role="region" aria-label="Urna napoved po urah">
+                <button type="button"
+                        class="wm-icon-btn"
+                        disabled="@(selectedHourIndex <= 0)"
+                        aria-label="Prejšnja ura"
+                        @onclick="() => SelectHourAsync(selectedHourIndex - 1)">
+                    <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </button>
+
+                <div class="wm-hour-strip">
+                    @for (int i = 0; i < hourlySnapshots.Count; i++)
+                    {
+                        int idx = i;
+                        var h = hourlySnapshots[idx];
+                        bool isActive = idx == selectedHourIndex;
+                        <button type="button"
+                                class="wm-hour-chip @(isActive ? "is-active" : "")"
+                                aria-pressed="@isActive.ToString().ToLowerInvariant()"
+                                @onclick="() => SelectHourAsync(idx)">
+                            <span class="wm-hour-time">@(idx == 0 ? "Zdaj" : h.TimeLabel)</span>
+                            <span class="wm-hour-temp">@h.Temperature.ToString("F0", CultureInfo.InvariantCulture)°</span>
+                            <span class="wm-hour-precip">@h.RelativeHumidity%</span>
+                        </button>
+                    }
+                </div>
+
+                <button type="button"
+                        class="wm-icon-btn"
+                        disabled="@(selectedHourIndex >= hourlySnapshots.Count - 1)"
+                        aria-label="Naslednja ura"
+                        @onclick="() => SelectHourAsync(selectedHourIndex + 1)">
+                    <svg class="wm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="wm-glass wm-loading-pill" role="status" aria-live="polite">
+            Posodabljanje …
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public double Latitude { get; set; } = 46.0569; // Ljubljana (fallback)
+    [Parameter] public double Longitude { get; set; } = 14.5058;
+    [Parameter] public int Zoom { get; set; } = 8;
+    [Parameter] public bool AutoLocate { get; set; } = true;
+    [Parameter] public EventCallback<(double Latitude, double Longitude, string Name)> OnLocationSelected { get; set; }
+    [Parameter] public EventCallback<(double Latitude, double Longitude, string Name, bool IsFavorite)> OnFavoriteToggled { get; set; }
+
+    private string MapElementId { get; } = $"weather-map-{Guid.NewGuid():N}";
+    private DotNetObjectReference<WeatherMap>? dotNetRef;
+    private CancellationTokenSource? searchCts;
+    private readonly SemaphoreSlim apiThrottle = new(2, 2);
+    private static readonly TimeSpan StationCacheTtl = TimeSpan.FromMinutes(10);
+    private readonly ConcurrentDictionary<string, CachedEntry<CurrentWeather>> stationCurrentCache = new();
+    private readonly ConcurrentDictionary<string, CachedEntry<HourlyWeather>> stationHourlyCache = new();
+    private readonly ConcurrentDictionary<string, CachedEntry<OpenMeteoAirQualityResponse>> stationAirCache = new();
+    private bool mapInitialized;
+    private bool isLoading;
+    private string? errorMessage;
+
+    private string locationName = "Ljubljana";
+    private bool isCurrentLocation;
+    private bool isFavorite;
+
+    // Search state
+    private string searchQuery = string.Empty;
+    private bool isSearching;
+    private bool showSearchDropdown;
+    private List<LocationSearchResult> searchResults = [];
+
+    // Overlay toggles (temperature active by default for immediate visual value)
+    private bool showTemperatureOverlay = true;
+    private bool showAirOverlay;
+    private bool showStormsOverlay;
+    private bool showHailOverlay;
+
+    // Weather & hourly data
+    private CurrentWeather? selectedWeather;
+    private HourlyWeather? selectedHourly;
+    private CurrentAirQuality? selectedAirQuality;
+    private List<HourSnapshot> hourlySnapshots = [];
+    private int selectedHourIndex;
+    private int forecastBaseHourIndex;
+
+    private HourSnapshot? ActiveHourSnapshot =>
+        selectedHourIndex >= 0 && selectedHourIndex < hourlySnapshots.Count
+            ? hourlySnapshots[selectedHourIndex]
+            : null;
+
+    private bool HasAnyOverlay => showTemperatureOverlay || showAirOverlay || showStormsOverlay || showHailOverlay;
+
+    private static readonly StationPoint[] RegionalStations =
+    [
+        new("Ljubljana", 46.0569, 14.5058),
+        new("Maribor", 46.5547, 15.6459),
+        new("Koper", 45.5481, 13.7302),
+        new("Celje", 46.2309, 15.2604),
+        new("Kranj", 46.2389, 14.3556),
+        new("Novo mesto", 45.8040, 15.1689),
+        new("Nova Gorica", 45.9560, 13.6484),
+        new("Murska Sobota", 46.6625, 16.1664)
+    ];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            dotNetRef = DotNetObjectReference.Create(this);
+            mapInitialized = await InvokeJsSafeAsync<bool>(
+                "weatherMap.initMap",
+                MapElementId,
+                dotNetRef,
+                Latitude,
+                Longitude,
+                Zoom);
+
+            if (mapInitialized)
+            {
+                if (AutoLocate)
+                {
+                    var geo = await TryGetBrowserLocationAsync();
+                    if (geo is not null)
+                    {
+                        Latitude = Math.Round(geo.Latitude, 4);
+                        Longitude = Math.Round(geo.Longitude, 4);
+                        locationName = "Moja lokacija";
+                        isCurrentLocation = true;
+                    }
+                }
+
+                await LoadLocationDataAsync(Latitude, Longitude, recenter: isCurrentLocation, zoom: isCurrentLocation ? 10 : null);
+                await RefreshActiveOverlaysAsync();
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task<T?> InvokeJsSafeAsync<T>(string identifier, params object?[] args)
+    {
+        try
+        {
+            return await JS.InvokeAsync<T>(identifier, args);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException)
+        {
+            return default;
+        }
+    }
+
+    private async Task InvokeJsVoidSafeAsync(string identifier, params object?[] args)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync(identifier, args);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException)
+        {
+        }
+    }
+
+    private Task<GeoCoordinates?> TryGetBrowserLocationAsync()
+        => InvokeJsSafeAsync<GeoCoordinates?>("weatherMap.getCurrentLocation");
+
+    private async Task LocateUserAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+        var geo = await TryGetBrowserLocationAsync();
+        if (geo is null)
+        {
+            isLoading = false;
+            errorMessage = "Dostop do trenutne lokacije ni omogočen v brskalniku.";
+            return;
+        }
+
+        Latitude = Math.Round(geo.Latitude, 4);
+        Longitude = Math.Round(geo.Longitude, 4);
+        locationName = "Moja lokacija";
+        isCurrentLocation = true;
+        ClearSearch();
+
+        await LoadLocationDataAsync(Latitude, Longitude, recenter: true, zoom: 10);
+        await RefreshActiveOverlaysAsync();
+    }
+
+    private async Task OnSearchInputAsync(ChangeEventArgs e)
+    {
+        searchQuery = e.Value?.ToString() ?? string.Empty;
+        CancelSearch();
+
+        if (searchQuery.Trim().Length < 2)
+        {
+            showSearchDropdown = false;
+            isSearching = false;
+            searchResults.Clear();
+            return;
+        }
+
+        showSearchDropdown = true;
+        isSearching = true;
+        var cts = new CancellationTokenSource();
+        searchCts = cts;
+        var token = cts.Token;
+
+        try
+        {
+            await Task.Delay(250, token);
+            var results = await GeocodingService.SearchLocationsAsync(searchQuery, 6, token);
+            if (!token.IsCancellationRequested)
+            {
+                searchResults = results.ToList();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+            {
+                isSearching = false;
+            }
+        }
+    }
+
+    private void OnSearchFocus()
+    {
+        if (searchQuery.Trim().Length >= 2 && searchResults.Count > 0)
+        {
+            showSearchDropdown = true;
+        }
+    }
+
+    private void CancelSearch()
+    {
+        if (searchCts is not null)
+        {
+            try
+            {
+                searchCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            searchCts.Dispose();
+            searchCts = null;
+        }
+    }
+
+    private void ClearSearch()
+    {
+        CancelSearch();
+        searchQuery = string.Empty;
+        isSearching = false;
+        showSearchDropdown = false;
+        searchResults.Clear();
+    }
+
+    private async Task SelectSearchResultAsync(LocationSearchResult result)
+    {
+        Latitude = Math.Round(result.Latitude, 4);
+        Longitude = Math.Round(result.Longitude, 4);
+        locationName = result.DisplayName;
+        isCurrentLocation = false;
+        searchQuery = result.Name;
+        showSearchDropdown = false;
+
+        if (OnLocationSelected.HasDelegate)
+        {
+            await OnLocationSelected.InvokeAsync((Latitude, Longitude, locationName));
+        }
+
+        await LoadLocationDataAsync(Latitude, Longitude, recenter: true, zoom: 11);
+        await RefreshActiveOverlaysAsync();
+    }
+
+    [JSInvokable]
+    public async Task OnMapClicked(double lat, double lon)
+    {
+        Latitude = Math.Round(lat, 4);
+        Longitude = Math.Round(lon, 4);
+        locationName = "Izbrana točka";
+        isCurrentLocation = false;
+        showSearchDropdown = false;
+
+        if (OnLocationSelected.HasDelegate)
+        {
+            await OnLocationSelected.InvokeAsync((Latitude, Longitude, locationName));
+        }
+
+        await LoadLocationDataAsync(Latitude, Longitude, recenter: false, zoom: null);
+        await RefreshActiveOverlaysAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnStationSelected(string name, double lat, double lon)
+    {
+        Latitude = Math.Round(lat, 4);
+        Longitude = Math.Round(lon, 4);
+        locationName = name;
+        isCurrentLocation = false;
+        showSearchDropdown = false;
+
+        if (OnLocationSelected.HasDelegate)
+        {
+            await OnLocationSelected.InvokeAsync((Latitude, Longitude, locationName));
+        }
+
+        await LoadLocationDataAsync(Latitude, Longitude, recenter: false, zoom: null);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task SelectHourAsync(int index)
+    {
+        if (index < 0 || index >= hourlySnapshots.Count) return;
+        selectedHourIndex = index;
+        await RefreshActiveOverlaysAsync();
+    }
+
+    private async Task ToggleFavoriteAsync()
+    {
+        isFavorite = !isFavorite;
+        if (OnFavoriteToggled.HasDelegate)
+        {
+            await OnFavoriteToggled.InvokeAsync((Latitude, Longitude, locationName, isFavorite));
+        }
+    }
+
+    private Task ZoomInAsync() => mapInitialized ? InvokeJsVoidSafeAsync("weatherMap.zoomIn", MapElementId) : Task.CompletedTask;
+    private Task ZoomOutAsync() => mapInitialized ? InvokeJsVoidSafeAsync("weatherMap.zoomOut", MapElementId) : Task.CompletedTask;
+
+    private async Task LoadLocationDataAsync(double lat, double lon, bool recenter, int? zoom)
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var currentTask = SafeCallAsync(() => WeatherService.GetCurrentWeatherAsync(lat, lon));
+            var hourlyTask = SafeCallAsync(() => WeatherService.GetHourlyWeatherAsync(lat, lon));
+            var airTask = SafeCallAsync(() => WeatherService.GetAirQualityAsync(lat, lon));
+
+            await Task.WhenAll(currentTask, hourlyTask, airTask);
+
+            selectedWeather = currentTask.Result;
+            selectedHourly = hourlyTask.Result;
+            selectedAirQuality = airTask.Result?.Current;
+
+            if (selectedWeather is null && selectedHourly is null && selectedAirQuality is null)
+            {
+                errorMessage = "Podatkov za izbrano lokacijo trenutno ni bilo mogoče pridobiti.";
+            }
+
+            BuildHourlySnapshots();
+            selectedHourIndex = 0;
+
+            string popupHtml = BuildPopupHtml(locationName, selectedWeather, selectedAirQuality);
+            await InvokeJsVoidSafeAsync("weatherMap.setMarker", MapElementId, lat, lon, popupHtml, recenter, zoom);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Podatkov za izbrano lokacijo trenutno ni bilo mogoče pridobiti.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void BuildHourlySnapshots()
+    {
+        hourlySnapshots.Clear();
+        var h = selectedHourly;
+        if (h?.Time is null || h.Time.Count == 0)
+        {
+            if (selectedWeather is not null)
+            {
+                hourlySnapshots.Add(new HourSnapshot(
+                    "Zdaj",
+                    selectedWeather.Temperature,
+                    selectedWeather.ApparentTemperature,
+                    selectedWeather.RelativeHumidity,
+                    selectedWeather.WindSpeed,
+                    selectedWeather.WeatherCode,
+                    selectedWeather.WeatherDescription));
+            }
+            return;
+        }
+
+        var now = DateTime.Now;
+        int startIdx = 0;
+        for (int i = 0; i < h.Time.Count; i++)
+        {
+            if (h.Time[i] >= now.AddMinutes(-30))
+            {
+                startIdx = i;
+                break;
+            }
+        }
+
+        forecastBaseHourIndex = startIdx;
+        int count = Math.Min(12, h.Time.Count - startIdx);
+        for (int offset = 0; offset < count; offset++)
+        {
+            int idx = startIdx + offset;
+            string label = h.Time[idx].ToString("HH:mm", CultureInfo.InvariantCulture);
+
+            double temp = offset == 0 && selectedWeather is not null
+                ? selectedWeather.Temperature
+                : (h.Temperature is not null && idx < h.Temperature.Count ? h.Temperature[idx] : 0);
+
+            double apparent = offset == 0 && selectedWeather is not null
+                ? selectedWeather.ApparentTemperature
+                : (h.ApparentTemperature is not null && idx < h.ApparentTemperature.Count ? h.ApparentTemperature[idx] : temp);
+
+            int hum = offset == 0 && selectedWeather is not null
+                ? selectedWeather.RelativeHumidity
+                : (h.RelativeHumidity is not null && idx < h.RelativeHumidity.Count ? h.RelativeHumidity[idx] : 0);
+
+            double wind = offset == 0 && selectedWeather is not null
+                ? selectedWeather.WindSpeed
+                : (h.WindSpeed is not null && idx < h.WindSpeed.Count ? h.WindSpeed[idx] : 0);
+
+            int code = offset == 0 && selectedWeather is not null
+                ? selectedWeather.WeatherCode
+                : (h.WeatherCode is not null && idx < h.WeatherCode.Count ? h.WeatherCode[idx] : 0);
+
+            string desc = offset == 0 && selectedWeather is not null && !string.IsNullOrWhiteSpace(selectedWeather.WeatherDescription)
+                ? selectedWeather.WeatherDescription
+                : (idx < h.WeatherDescription.Count ? h.WeatherDescription[idx] : string.Empty);
+
+            hourlySnapshots.Add(new HourSnapshot(label, temp, apparent, hum, wind, code, desc));
+        }
+    }
+
+    private async Task ToggleOverlayAsync(string overlayName)
+    {
+        switch (overlayName)
+        {
+            case "air":
+                showAirOverlay = !showAirOverlay;
+                await UpdateOverlayAsync("air", showAirOverlay);
+                break;
+            case "temperature":
+                showTemperatureOverlay = !showTemperatureOverlay;
+                await UpdateOverlayAsync("temperature", showTemperatureOverlay);
+                break;
+            case "storms":
+                showStormsOverlay = !showStormsOverlay;
+                await UpdateOverlayAsync("storms", showStormsOverlay);
+                break;
+            case "hail":
+                showHailOverlay = !showHailOverlay;
+                await UpdateOverlayAsync("hail", showHailOverlay);
+                break;
+        }
+    }
+
+    private async Task RefreshActiveOverlaysAsync()
+    {
+        if (showAirOverlay) await UpdateOverlayAsync("air", true);
+        if (showTemperatureOverlay) await UpdateOverlayAsync("temperature", true);
+        if (showStormsOverlay) await UpdateOverlayAsync("storms", true);
+        if (showHailOverlay) await UpdateOverlayAsync("hail", true);
+    }
+
+    private async Task UpdateOverlayAsync(string overlayName, bool enabled)
+    {
+        if (!mapInitialized) return;
+
+        if (!enabled)
+        {
+            await InvokeJsVoidSafeAsync("weatherMap.setOverlay", MapElementId, overlayName, false, Array.Empty<OverlayPoint>());
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var points = await BuildOverlayPointsAsync(overlayName);
+            await InvokeJsVoidSafeAsync("weatherMap.setOverlay", MapElementId, overlayName, true, points);
+        }
+        catch (Exception)
+        {
+            errorMessage = $"Napaka pri nalaganju sloja '{overlayName}'.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task<T?> SafeCallAsync<T>(Func<Task<T?>> action) where T : class
+    {
+        await apiThrottle.WaitAsync();
+        try
+        {
+            return await action();
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            apiThrottle.Release();
+        }
+    }
+
+    private async Task<T?> GetCachedStationAsync<T>(
+        ConcurrentDictionary<string, CachedEntry<T>> cache,
+        string key,
+        Func<Task<T?>> fetcher) where T : class
+    {
+        if (cache.TryGetValue(key, out var entry) && DateTimeOffset.UtcNow - entry.FetchedAt < StationCacheTtl)
+        {
+            return entry.Data;
+        }
+
+        var fresh = await SafeCallAsync(fetcher);
+        if (fresh is not null)
+        {
+            cache[key] = new CachedEntry<T>(fresh, DateTimeOffset.UtcNow);
+            return fresh;
+        }
+
+        return entry?.Data;
+    }
+
+    private async Task<List<OverlayPoint>> BuildOverlayPointsAsync(string overlayName)
+    {
+        var stations = RegionalStations.ToList();
+        int hourIdx = forecastBaseHourIndex + selectedHourIndex;
+
+        if (overlayName == "air")
+        {
+            var tasks = stations.Select(async s =>
+            {
+                var aq = await GetCachedStationAsync(stationAirCache, s.Name, () => WeatherService.GetAirQualityAsync(s.Lat, s.Lon));
+                if (aq?.Current is null) return null;
+                int? eaqi = aq.Current.EuropeanAqi;
+                double? pm10 = aq.Current.Pm10;
+                return new OverlayPoint(
+                    s.Name, s.Lat, s.Lon,
+                    eaqi,
+                    eaqi?.ToString() ?? "N/A",
+                    $"EAQI: {eaqi?.ToString() ?? "N/A"} | PM10: {pm10?.ToString("F1", CultureInfo.InvariantCulture) ?? "-"} µg/m³");
+            });
+            return (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
+        }
+
+        if (overlayName == "temperature")
+        {
+            var tasks = stations.Select(async s =>
+            {
+                double? temp;
+                if (selectedHourIndex == 0)
+                {
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    temp = w?.Temperature;
+                }
+                else
+                {
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    temp = h?.Temperature is not null && hourIdx < h.Temperature.Count ? h.Temperature[hourIdx] : null;
+                }
+
+                if (temp is null) return null;
+                return new OverlayPoint(
+                    s.Name, s.Lat, s.Lon,
+                    temp.Value,
+                    $"{temp.Value.ToString("F0", CultureInfo.InvariantCulture)}°",
+                    $"Temperatura: {temp.Value.ToString("F1", CultureInfo.InvariantCulture)} °C");
+            });
+            return (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
+        }
+
+        if (overlayName == "storms")
+        {
+            var tasks = stations.Select(async s =>
+            {
+                int? code;
+                if (selectedHourIndex == 0)
+                {
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    code = w?.WeatherCode;
+                }
+                else
+                {
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : null;
+                }
+
+                if (code is null) return null;
+                return new OverlayPoint(
+                    s.Name, s.Lat, s.Lon,
+                    code.Value,
+                    code.Value >= 95 ? "Nevihta" : "Plohe",
+                    $"WMO {code.Value}: {GetWmoDescription(code.Value)}");
+            });
+
+            var results = (await Task.WhenAll(tasks)).OfType<OverlayPoint>();
+            return results.Where(r => r.Value >= 80).ToList();
+        }
+
+        if (overlayName == "hail")
+        {
+            var tasks = stations.Select(async s =>
+            {
+                int? code;
+                if (selectedHourIndex == 0)
+                {
+                    var w = await GetCachedStationAsync(stationCurrentCache, s.Name, () => WeatherService.GetCurrentWeatherAsync(s.Lat, s.Lon));
+                    code = w?.WeatherCode;
+                }
+                else
+                {
+                    var h = await GetCachedStationAsync(stationHourlyCache, s.Name, () => WeatherService.GetHourlyWeatherAsync(s.Lat, s.Lon));
+                    code = h?.WeatherCode is not null && hourIdx < h.WeatherCode.Count ? h.WeatherCode[hourIdx] : null;
+                }
+
+                if (code is null) return null;
+                string risk = code.Value is 96 or 99 ? "Visoko" : code.Value >= 95 ? "Srednje" : "Nizko";
+                return new OverlayPoint(s.Name, s.Lat, s.Lon, code.Value, risk, $"WMO {code.Value}: {GetWmoDescription(code.Value)}");
+            });
+
+            var results = (await Task.WhenAll(tasks)).OfType<OverlayPoint>().ToList();
+            var elevated = results.Where(r => r.Label != "Nizko").ToList();
+            return elevated.Count > 0 ? elevated : results.Take(1).ToList();
+        }
+
+        return [];
+    }
+
+    private ScaleInfo ActiveScaleInfo =>
+        showHailOverlay
+            ? new("Tveganje toče (WMO 96, 99)", "Nizko — Visoko", "linear-gradient(90deg, #6366f1, #9333ea, #dc2626)")
+            : showStormsOverlay
+                ? new("Intenzivnost neviht", "Rahlo — Močno", "linear-gradient(90deg, #38bdf8, #facc15, #f97316, #ef4444)")
+                : showAirOverlay
+                    ? new("Kakovost zraka (EAQI)", "0 (Dobro) — 100+", "linear-gradient(90deg, #10b981, #84cc16, #eab308, #f97316, #ef4444)")
+                    : new("Temperatura (°C)", "0° — 28°", "linear-gradient(90deg, #0284c7, #0d9488, #f59e0b, #ea580c, #dc2626)");
+
+    private static string GetWmoDescription(int code) => code switch
+    {
+        0 => "Jasno",
+        1 => "Pretežno jasno",
+        2 => "Delno oblačno",
+        3 => "Oblačno",
+        45 or 48 => "Megla",
+        51 or 53 or 55 => "Rosenje",
+        61 or 63 or 65 => "Dež",
+        71 or 73 or 75 => "Sneženje",
+        80 or 81 or 82 => "Plohe",
+        95 => "Nevihta",
+        96 or 99 => "Nevihta s točo",
+        _ => $"Vreme (WMO {code})"
+    };
+
+    private static string GetAqiLabel(int? aqi) => aqi switch
+    {
+        null => "Ni podatka",
+        <= 20 => "Odlično",
+        <= 40 => "Dobro",
+        <= 60 => "Zmerno",
+        <= 80 => "Slabo",
+        _ => "Zelo slabo"
+    };
+
+    private static string GetAqiClass(int? aqi) => aqi switch
+    {
+        null => "aqi-unknown",
+        <= 40 => "aqi-good",
+        <= 60 => "aqi-mod",
+        _ => "aqi-poor"
+    };
+
+    private static string BuildPopupHtml(string name, CurrentWeather? w, CurrentAirQuality? aq)
+    {
+        string safeName = WebUtility.HtmlEncode(name);
+        string temp = w is not null ? $"{w.Temperature.ToString("F1", CultureInfo.InvariantCulture)} °C" : "N/A";
+        string aqi = aq?.EuropeanAqi?.ToString() ?? "N/A";
+        return $"<strong>{safeName}</strong><br/>Temperatura: {temp}<br/>EAQI: {aqi}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        CancelSearch();
+
+        if (mapInitialized)
+        {
+            await InvokeJsVoidSafeAsync("weatherMap.disposeMap", MapElementId);
+        }
+
+        dotNetRef?.Dispose();
+        apiThrottle.Dispose();
+    }
+
+    private sealed record CachedEntry<T>(T Data, DateTimeOffset FetchedAt);
+    private sealed record GeoCoordinates(double Latitude, double Longitude);
+    private sealed record StationPoint(string Name, double Lat, double Lon);
+    private sealed record HourSnapshot(string TimeLabel, double Temperature, double ApparentTemperature, int RelativeHumidity, double WindSpeed, int WeatherCode, string Description);
+    private sealed record ScaleInfo(string Title, string Range, string Gradient);
+    private sealed record OverlayPoint(string Name, double Lat, double Lon, double? Value, string Label, string? Details);
+}
