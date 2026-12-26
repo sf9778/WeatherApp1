@@ -148,8 +148,7 @@ public class WeatherService : IWeatherService
         string requestUri =
             $"air-quality?latitude={latitude.ToString(CultureInfo.InvariantCulture)}" +
             $"&longitude={longitude.ToString(CultureInfo.InvariantCulture)}" +
-            "&current=european_aqi,us_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone" +
-            "&hourly=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone" +
+            "&current=european_aqi,pm10,ozone" +
             "&timezone=auto";
 
         return await _airQualityHttpClient.GetFromJsonAsync<OpenMeteoAirQualityResponse>(requestUri, cancellationToken);
