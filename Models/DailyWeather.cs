@@ -1,8 +1,7 @@
 using System.Text.Json.Serialization;
 
 namespace WeatherApp.Models;
-/*Razred predstavlja JSON-objekt daily, posamezni indeksi seznamov pa predstavljajo isti dan napovedi. Posamezni indeksi vseh seznamov omogočajo dostop
-do podatkov za isti dan vremenske napovedi.*/
+/* Razred predstavlja celoten JSON-objekt daily. Posamezni indeksi seznamov omogočajo dostop do podatkov, ki pripadajo istemu dnevu vremenske napovedi.*/
 public class DailyWeather
 {
     [JsonPropertyName("precipitation_probability_max")]

@@ -4,7 +4,7 @@ namespace WeatherApp.Services;
 public class WeatherCodeService
 {
     public static string Icon(List<int>? codes, int index) =>
-        (codes != null && index < codes.Count ? codes[index] : -1) switch
+        (codes != null && index >= 0 && index < codes.Count ? codes[index] : -1) switch
         {
             0 => "☀️",
             1 or 2 => "⛅",

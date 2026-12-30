@@ -2,8 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace WeatherApp.Models;
 
-/*Razred predstavlja celoten JSON-objekt hourly, posamezni indeksi seznamov pa predstavljajo isto uro napovedi. Vsak indeks omogoča dostop do vremenske
-napovedi za določen časovni trenutek*/
+/*Razred predstavlja celoten JSON-objekt hourly. Posamezni indeksi seznamov omogočajo dostop do podatkov vremenske napovedi za določen časovni trenutek*/
 public class HourlyWeather
 {
     [JsonPropertyName("precipitation_probability")]

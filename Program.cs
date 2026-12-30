@@ -14,6 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddWeatherData(builder.Configuration.GetConnectionString("Weather")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Weather or use Docker Compose."));
+
 // Registracija storitev za preverjanje pristnosti s piškotki Identity.
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.ConfigureApplicationCookie(options =>
@@ -59,6 +60,7 @@ builder.Services.AddHttpClient<GeocodingService>(client =>
     client.Timeout = TimeSpan.FromSeconds(10);
 });
 
+builder.Services.AddScoped<AirQualityDescriptionService>();
 builder.Services.AddScoped<IWeatherService, WeatherService>();
 builder.Services.AddScoped<WeatherCodeService>();
 builder.Services.AddScoped<WeatherAlertService>();
@@ -134,56 +136,6 @@ app.MapPost("/account", async ([FromForm] string action, [FromForm] string? user
             return Results.LocalRedirect("/weather");
     }
     return Results.LocalRedirect("/?error=1");
-});
-
-app.MapGet("/test-weather", async (IWeatherService weatherService) =>
-{
-    var currentWeather = await weatherService.GetCurrentWeatherAsync(83.53, 13.419);
-
-    return currentWeather is null
-        ? Results.NotFound()
-        : Results.Ok(currentWeather);
-});
-
-app.MapGet("/test-hourly-weather", async (IWeatherService weatherService) =>
-{
-    var hourlyWeather = await weatherService.GetHourlyWeatherAsync(83.53, 13.419);
-
-    return hourlyWeather is null
-        ? Results.NotFound()
-        : Results.Ok(hourlyWeather);
-});
-
-app.MapGet("/test-daily-weather", async (IWeatherService weatherService) =>
-{
-    var dailyWeather = await weatherService.GetDailyWeatherAsync(83.53, 13.419);
-
-    return dailyWeather is null
-        ? Results.NotFound()
-        : Results.Ok(dailyWeather);
-});
-
-app.MapGet("/test-air-quality", async (IWeatherService weatherService) =>
-{
-    var airQuality = await weatherService.GetAirQualityAsync(83.53, 13.419);
-
-    return airQuality is null
-        ? Results.NotFound()
-        : Results.Ok(airQuality);
-});
-
-app.MapGet("/test-weather-alerts", async (IWeatherService weatherService, WeatherAlertService weatherAlertService) =>
-{
-    var hourlyWeather = await weatherService.GetHourlyWeatherAsync(83.53, 13.419);
-
-    if (hourlyWeather is null)
-    {
-        return Results.NotFound();
-    }
-
-    var alerts = weatherAlertService.GetAlerts(hourlyWeather);
-
-    return Results.Ok(alerts);
 });
 
 app.Run();//zažene spletno aplikacijo.
